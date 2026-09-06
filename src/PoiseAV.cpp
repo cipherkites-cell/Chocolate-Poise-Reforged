@@ -1,12 +1,19 @@
 #include "PoiseAV.h"
 
+#include <unordered_map>
+
 #include "AVManager.h"
 #include "HitEventHandler.h"
+#include "PoiseAPI.h"
 #include "PoiseAVHUD.h"
 #include "Settings.h"
 
 #undef max
 #include <limits>
+namespace {
+    std::unordered_map<RE::FormID, uint32_t> poiseBreakColors;
+}
+
 float PoiseAV::ApplyDamageModifiers(RE::Actor* a_target, float a_damage) {
     auto settings = Settings::GetSingleton();
 
@@ -41,12 +48,19 @@ bool PoiseAV::CanDamageActor(RE::Actor* a_actor) {
                     result = !actorState->actorState2.staggered;
                 }
                 break;
+
+            case 2:
+                // Souls-like: always accept poise damage, even while staggered.
+                result = true;
+                break;
         }
     }
 
-    if (settings->Debug.LogActorCalcs && result != false) {
-        logger::info(FMT_STRING("[CanDamageActor] Actor={} Mode={} Result={}"), a_actor ? a_actor->GetName() : "NULL",
-                     settings->Modes.StaggerMode, result);
+    if (settings->Debug.LogActorCalcs && result) {
+        logger::info(FMT_STRING("[Poise Eligibility] {}\n"
+                                "  Stagger Mode: {}\n"
+                                "  Can Receive Poise Damage: Yes"),
+                     a_actor ? a_actor->GetName() : "NULL", settings->Modes.StaggerMode);
     }
 
     return result;
@@ -84,12 +98,21 @@ float PoiseAV::GetBaseActorValue(RE::Actor* a_actor) {
 
     float massMultiplier = mass * settings->Health.MassMult;
 
+    // Souls-like: reduce the influence of mass without capping it.
+    if (settings->Modes.StaggerMode == 2) {
+        massMultiplier = 1.0f + (massMultiplier - 1.0f) * 0.5f;
+    }
+
     health *= massMultiplier;
 
     if (settings->Debug.LogActorCalcs && health != settings->Health.BaseHealth) {
-        logger::info(FMT_STRING("[Poise Health Calc] Actor={} Race={} Base={} Mass={} MassMult={} Final={}"),
-                     a_actor->GetName(), editorID, settings->Health.BaseHealth, mass, settings->Health.MassMult,
-                     health);
+        logger::info(FMT_STRING("[Base Poise] {}\n"
+                                "  Race: {}\n"
+                                "  Base Poise: {:.1f}\n"
+                                "  Mass: {:.2f}\n"
+                                "  Mass Multiplier: {:.2f}x\n"
+                                "  Final Max Poise: {:.1f}"),
+                     a_actor->GetName(), editorID, settings->Health.BaseHealth, mass, massMultiplier, health);
     }
 
     return std::max(health, 0.0f);
@@ -144,7 +167,11 @@ bool PoiseAV::IsActorPerformingAction(RE::Actor* a_actor) {
     if (castDual) {
         if (leftWard || rightWard) {
             if (Settings::GetSingleton()->Debug.LogStaggerCalcs) {
-                logger::info("[AoO Check] {} dual casting ward, ignoring action", a_actor->GetName());
+                logger::info(
+                    "[Attack of Opportunity Check] {}\n"
+                    "  Action: Dual Ward Casting\n"
+                    "  Counts as Attack of Opportunity: No",
+                    a_actor->GetName());
             }
             return false;
         }
@@ -155,14 +182,22 @@ bool PoiseAV::IsActorPerformingAction(RE::Actor* a_actor) {
     // Independent left/right casting
     if (castLeft && leftWard) {
         if (Settings::GetSingleton()->Debug.LogStaggerCalcs) {
-            logger::info("[AoO Check] {} left ward casting, ignoring action", a_actor->GetName());
+            logger::info(
+                "[Attack of Opportunity Check] {}\n"
+                "  Action: Left-Hand Ward Casting\n"
+                "  Counts as Attack of Opportunity: No",
+                a_actor->GetName());
         }
         return false;
     }
 
     if (castRight && rightWard) {
         if (Settings::GetSingleton()->Debug.LogStaggerCalcs) {
-            logger::info("[AoO Check] {} right ward casting, ignoring action", a_actor->GetName());
+            logger::info(
+                "[Attack of Opportunity Check] {}\n"
+                "  Action: Right-Hand Ward Casting\n"
+                "  Counts as Attack of Opportunity: No",
+                a_actor->GetName());
         }
         return false;
     }
@@ -181,17 +216,11 @@ float PoiseAV::ApplyAttackOfOpportunityMult(RE::Actor* a_target, float a_poiseDa
 
     a_poiseDamage *= settings->Attack.AttackOfOpportunityMult;
 
-    if (settings->Debug.LogStaggerCalcs && settings->Debug.LogActorCalcs && beforeDamage != a_poiseDamage) {
-        logger::info(FMT_STRING("[Attack of Opportunity] "
-                                "Target={} "
-                                "Triggered={} "
-                                "AttackState={} "
-                                "Casting={} "
-                                "DamageBefore={} "
-                                "DamageAfter={}"),
-                     a_target->GetName(), IsActorPerformingAction(a_target),
-                     a_target->AsActorState() ? static_cast<int>(a_target->AsActorState()->GetAttackState()) : -1,
-                     GetBoolVariable(a_target, "IsInCastState"), beforeDamage, a_poiseDamage);
+    if (settings->Debug.LogStaggerCalcs && beforeDamage != a_poiseDamage) {
+        logger::info(FMT_STRING("[Attack of Opportunity] {}\n"
+                                "  Poise Damage: {:.2f} -> {:.2f}\n"
+                                "  Multiplier: {:.2f}x"),
+                     a_target->GetName(), beforeDamage, a_poiseDamage, settings->Attack.AttackOfOpportunityMult);
     }
 
     return a_poiseDamage;
@@ -237,8 +266,12 @@ float PoiseAV::GetWardPoiseReduction(RE::Actor* a_actor) {
         float reduction = std::clamp(spellPart + restorationPart, 0.2f, 0.8f);
 
         if (settings->Debug.LogMagicEffectCalcs) {
-            logger::info("[Ward Poise Reduction] Actor={} Hand={} Spell={} Reduction={}%%", a_actor->GetName(), hand,
-                         spell->GetName(), reduction * 100.0f);
+            logger::info(
+                "[Ward Poise Reduction] {}\n"
+                "  Hand: {}\n"
+                "  Spell: {}\n"
+                "  Poise Reduction: {:.1f}%",
+                a_actor->GetName(), hand, spell->GetName(), reduction * 100.0f);
         }
 
         return reduction;
@@ -275,18 +308,19 @@ float PoiseAV::ApplyDifficultyScaling(RE::Actor* a_target, RE::Actor* a_aggresso
     }
 
     float rawDifficultyMult = settings->GetDamageMultiplier(a_aggressor, a_target);
-
     float damageMultiplier = 1.0f + (rawDifficultyMult - 1.0f) * settings->Global.DifficultyScaling;
 
     float beforeDamage = a_poiseDamage;
-
     a_poiseDamage *= damageMultiplier;
 
-    if (settings->Debug.LogStaggerCalcs && a_poiseDamage > 1.0f) {
-        logger::info(
-            FMT_STRING("[Difficulty Scaling] Target={} Before={} Difficulty={} Scaling={} FinalMult={} After={}"),
-            a_target->GetName(), beforeDamage, rawDifficultyMult, settings->Global.DifficultyScaling, damageMultiplier,
-            a_poiseDamage);
+    if (settings->Debug.LogStaggerCalcs && beforeDamage > 1.0f && std::abs(damageMultiplier - 1.0f) > 0.001f) {
+        logger::info(FMT_STRING("[Difficulty Scaling] {}\n"
+                                "  Difficulty Multiplier: {:.2f}x\n"
+                                "  Scaling Strength: {:.2f}\n"
+                                "  Applied Multiplier: {:.2f}x\n"
+                                "  Poise Damage: {:.2f} -> {:.2f}"),
+                     a_target->GetName(), rawDifficultyMult, settings->Global.DifficultyScaling, damageMultiplier,
+                     beforeDamage, a_poiseDamage);
     }
 
     return a_poiseDamage;
@@ -316,11 +350,14 @@ float PoiseAV::ApplyLevelDifferenceScaling(RE::Actor* a_target, RE::Actor* a_agg
     a_poiseDamage *= levelMult;
 
     if (settings->Debug.LogStaggerCalcs && beforeDamage > 1.0f && std::abs(levelMult - 1.0f) > 0.001f) {
-        logger::info(
-            FMT_STRING(
-                "[Level Scaling] Attacker={} Level={} Target={} Level={} Difference={} Mult={} Before={} After={}"),
-            a_aggressor->GetName(), attackerLevel, a_target->GetName(), targetLevel, levelDifference, levelMult,
-            beforeDamage, a_poiseDamage);
+        logger::info(FMT_STRING("[Level Scaling] {}\n"
+                                "  Attacker Level: {}\n"
+                                "  Target Level: {}\n"
+                                "  Level Difference: {}\n"
+                                "  Damage Adjustment: {:.2f}x\n"
+                                "  Poise Damage: {:.2f} -> {:.2f}"),
+                     a_target->GetName(), attackerLevel, targetLevel, levelDifference, levelMult, beforeDamage,
+                     a_poiseDamage);
     }
 
     return a_poiseDamage;
@@ -331,7 +368,34 @@ float PoiseAV::CheckImpact(RE::Actor* a_target, float a_poiseDamage, AVManager* 
         return 0.0f;
     }
 
-    auto settings = Settings::GetSingleton();
+    auto* settings = Settings::GetSingleton();
+
+    // Souls-like mode: thresholds are fixed poise-damage values.
+    if (settings->Modes.StaggerMode == 2) {
+        const float normalThreshold = settings->Impact.Normal * 100.0f;
+        const float largeThreshold = settings->Impact.Large * 100.0f;
+        const float massiveThreshold = settings->Impact.Massive * 100.0f;
+
+        uint32_t breakColor = settings->TrueHUD.SpecialBarDepletedColor;
+
+        if (a_poiseDamage >= massiveThreshold) {
+            breakColor = settings->TrueHUD.PoiseBreakMassiveColor;
+            Cast_Spell(a_target, "BHR_Seismic_Impact", 0.0f);
+        } else if (a_poiseDamage >= largeThreshold) {
+            breakColor = settings->TrueHUD.PoiseBreakLargeColor;
+            Cast_Spell(a_target, "BHR_Powerful_Impact", 0.0f);
+        } else if (a_poiseDamage >= normalThreshold) {
+            breakColor = settings->TrueHUD.PoiseBreakNormalColor;
+            Cast_Spell(a_target, "BHR_Normal_Impact", 0.0f);
+        }
+
+        poiseBreakColors[a_target->GetFormID()] = breakColor;
+
+        // Keep the return value normalized for the existing stagger logic.
+        return std::clamp(a_poiseDamage / 100.0f, 0.0f, 1.0f);
+    }
+
+    // Normal mode: thresholds are percentages of maximum poise.
 
     float maxPoise;
 
@@ -346,28 +410,21 @@ float PoiseAV::CheckImpact(RE::Actor* a_target, float a_poiseDamage, AVManager* 
         poiseDamagePercent = a_poiseDamage / maxPoise;
     }
 
-    std::string impactType = "None";
+    uint32_t breakColor = settings->TrueHUD.SpecialBarDepletedColor;
 
-    if (poiseDamagePercent >= settings->Impact.Normal && poiseDamagePercent < settings->Impact.Large) {
-        impactType = "Normal";
-        Cast_Spell(a_target, "BHR_Normal_Impact", 0.0f);
-
-    } else if (poiseDamagePercent >= settings->Impact.Large && poiseDamagePercent < settings->Impact.Massive) {
-        impactType = "Powerful";
-        Cast_Spell(a_target, "BHR_Powerful_Impact", 0.0f);
-
-    } else if (poiseDamagePercent >= settings->Impact.Massive) {
-        impactType = "Seismic";
+    if (poiseDamagePercent >= settings->Impact.Massive) {
+        breakColor = settings->TrueHUD.PoiseBreakMassiveColor;
         Cast_Spell(a_target, "BHR_Seismic_Impact", 0.0f);
+    } else if (poiseDamagePercent >= settings->Impact.Large) {
+        breakColor = settings->TrueHUD.PoiseBreakLargeColor;
+        Cast_Spell(a_target, "BHR_Powerful_Impact", 0.0f);
+    } else if (poiseDamagePercent >= settings->Impact.Normal) {
+        breakColor = settings->TrueHUD.PoiseBreakNormalColor;
+        Cast_Spell(a_target, "BHR_Normal_Impact", 0.0f);
     }
 
-    if (settings->Debug.LogStaggerCalcs) {
-        if (a_poiseDamage > 1.0f) {
-            logger::info(FMT_STRING("[Impact Check] Target={} Damage={} Percent={} Impact={} Thresholds={}/{}/{}"),
-                         a_target->GetName(), a_poiseDamage, poiseDamagePercent, impactType, settings->Impact.Normal,
-                         settings->Impact.Large, settings->Impact.Massive);
-        }
-    }
+    poiseBreakColors[a_target->GetFormID()] = breakColor;
+
     return poiseDamagePercent;
 }
 
@@ -387,10 +444,28 @@ void PoiseAV::HandlePoiseBreak(RE::Actor* a_target, RE::Actor* a_aggressor, floa
     float staggerMagnitude = std::clamp(0.5f + a_impactPercent, 0.5f, 2.0f);
 
     if (settings->Debug.LogStaggerCalcs) {
-        logger::info(FMT_STRING("[Poise Break] Target={} ImpactPercent={} Magnitude={}"), a_target->GetName(),
-                     a_impactPercent, staggerMagnitude);
+        logger::info(FMT_STRING("[Poise Break] {}\n"
+                                "  Poise Depleted: Yes\n"
+                                "  Impact Strength: {:.1f}%\n"
+                                "  Stagger Strength: {:.2f}"),
+                     a_target->GetName(), a_impactPercent * 100.0f, staggerMagnitude);
     }
 
+    // Souls-like light actors do not deplete their Poise AV,
+    // so give them their own TrueHUD impact flash.
+    if (settings->Modes.StaggerMode == 2 &&
+        a_target->AsActorValueOwner()->GetBaseActorValue(RE::ActorValue::kMass) <= 1.0f &&
+        PoiseAVHUD::trueHUDInterface && settings->TrueHUD.SpecialBar) {
+        auto colorIt = poiseBreakColors.find(a_target->GetFormID());
+
+        if (colorIt != poiseBreakColors.end()) {
+            PoiseAVHUD::trueHUDInterface->OverrideSpecialBarColor(a_target->GetHandle(),
+                                                                  TRUEHUD_API::BarColorType::BarColor, colorIt->second);
+        }
+
+        PoiseAVHUD::trueHUDInterface->FlashActorSpecialBar(SKSE::GetPluginHandle(), a_target->GetHandle(), true);
+    }
+    ApplyCreatureStaggerDamage(a_target);
     TryStagger(a_target, staggerMagnitude, a_aggressor);
 }
 
@@ -418,9 +493,11 @@ void PoiseAV::DamageAndCheckPoise(RE::Actor* a_target, RE::Actor* a_aggressor, f
     float initialPoiseDamage = a_poiseDamage;
 
     if (settings->Debug.LogStaggerCalcs && a_poiseDamage > 1.0f) {
-        logger::info(FMT_STRING("[Poise Damage START] Target={}({:08X}) Aggressor={}({:08X}) IncomingDamage={}"),
-                     a_target->GetName(), a_target->GetFormID(), a_aggressor ? a_aggressor->GetName() : "NULL",
-                     a_aggressor ? a_aggressor->GetFormID() : 0, a_poiseDamage);
+        logger::info(FMT_STRING("[Poise Damage Start]\n"
+                                "  Target: {}\n"
+                                "  Attacker: {}\n"
+                                "  Starting Poise Damage: {:.2f}"),
+                     a_target->GetName(), a_aggressor ? a_aggressor->GetName() : "Unknown", a_poiseDamage);
     }
 
     // Attack of Opportunity
@@ -437,8 +514,11 @@ void PoiseAV::DamageAndCheckPoise(RE::Actor* a_target, RE::Actor* a_aggressor, f
         a_poiseDamage *= (1.0f - wardReduction);
 
         if (settings->Debug.LogMagicEffectCalcs) {
-            logger::info("[Ward Poise Reduction] Target={} Reduction={}%% Before={} After={}", a_target->GetName(),
-                         wardReduction * 100.0f, beforeWard, a_poiseDamage);
+            logger::info(
+                "[Ward Poise Reduction] {}\n"
+                "  Poise Damage Reduced By: {:.1f}%\n"
+                "  Poise Damage: {:.2f} -> {:.2f}",
+                a_target->GetName(), wardReduction * 100.0f, beforeWard, a_poiseDamage);
         }
     }
 
@@ -459,23 +539,8 @@ void PoiseAV::DamageAndCheckPoise(RE::Actor* a_target, RE::Actor* a_aggressor, f
 
     float afterDamageModifiers = a_poiseDamage;
 
-    // For Honor Stamina multiplier
-    if (a_poiseDamage > 0.0f && a_aggressor && a_target != a_aggressor) {
-        const float staminaMultiplier = HitEventHandler::GetSingleton()->GetStaminaMultiplier(a_aggressor);
-
-        const float beforeStamina = a_poiseDamage;
-
-        if (settings->Debug.LogPerkCalcs && std::abs(staminaMultiplier - 1.0f) > 0.001f) {
-            logger::info(FMT_STRING("[For Honor Stamina] "
-                                    "Aggressor={} "
-                                    "Multiplier={} "
-                                    "Before={} "
-                                    "After={}"),
-                         a_aggressor->GetName(), staminaMultiplier, beforeStamina, beforeStamina * staminaMultiplier);
-        }
-
-        a_poiseDamage *= staminaMultiplier;
-    }
+    // External poise integrations
+    a_poiseDamage = ApplyExternalDamageCallbacks(a_aggressor, a_target, a_poiseDamage);
 
     // Vanilla stagger perks should be LAST
     if (a_poiseDamage > 0.0f && a_aggressor && a_target != a_aggressor) {
@@ -534,8 +599,11 @@ void PoiseAV::DamageAndCheckPoise(RE::Actor* a_target, RE::Actor* a_aggressor, f
         float vanillaStaggerMult = incomingMult * targetMult;
 
         if (settings->Debug.LogPerkCalcs && std::abs(vanillaStaggerMult - 1.0f) > 0.001f) {
-            logger::info(FMT_STRING("[Vanilla Perk Final] "
-                                    "IncomingMult={} TargetMult={} Combined={} Before={} After={}"),
+            logger::info(FMT_STRING("[Vanilla Stagger Perks]\n"
+                                    "  Attacker Perk Modifier: {:.2f}x\n"
+                                    "  Target Perk Modifier: {:.2f}x\n"
+                                    "  Combined Effect: {:.2f}x\n"
+                                    "  Poise Damage: {:.2f} -> {:.2f}"),
                          incomingMult, targetMult, vanillaStaggerMult, a_poiseDamage,
                          a_poiseDamage * vanillaStaggerMult);
         }
@@ -547,20 +615,30 @@ void PoiseAV::DamageAndCheckPoise(RE::Actor* a_target, RE::Actor* a_aggressor, f
     // Apply final calculated poise damage.
     a_poiseDamage = std::max(a_poiseDamage, 0.0f);
     poiseDamagePercent = CheckImpact(a_target, a_poiseDamage, avManager);
+
     if (settings->Debug.LogStaggerCalcs && a_poiseDamage > 1.0f) {
-        logger::info(
-            FMT_STRING("[Poise Stages] Target={} Initial={} AoO={} Ward={} Level={} Difficulty={} PC/NPC={} Final={}"),
-            *a_target->GetName(), initialPoiseDamage, afterAoO, afterWard, afterLevelScaling, afterDifficulty,
-            afterDamageModifiers, a_poiseDamage);
+        logger::info(FMT_STRING("[Poise Damage Stages] {}\n"
+                                "  Starting Poise Damage: {:.2f}\n"
+                                "  After Attack of Opportunity: {:.2f}\n"
+                                "  After Ward Reduction: {:.2f}\n"
+                                "  After Level Scaling: {:.2f}\n"
+                                "  After Difficulty Scaling: {:.2f}\n"
+                                "  After PC/NPC Modifier: {:.2f}\n"
+                                "  Final Poise Damage: {:.2f}"),
+                     a_target->GetName(), initialPoiseDamage, afterAoO, afterWard, afterLevelScaling, afterDifficulty,
+                     afterDamageModifiers, a_poiseDamage);
     }
 
-    {
+    float mass = a_target->AsActorValueOwner()->GetBaseActorValue(RE::ActorValue::kMass);
+    const bool soulsLikeLightActor = settings->Modes.StaggerMode == 2 && mass <= 1.0f;
+
+    if (!soulsLikeLightActor) {
         std::lock_guard<std::shared_mutex> lk(avManager->mtx);
         avManager->DamageActorValue(g_avName, a_target, a_poiseDamage);
-    }
 
-    if (a_poiseDamage > 0.0f) {
-        regenDelays[a_target->GetFormID()] = settings->Health.RegenDelay;
+        if (a_poiseDamage > 0.0f) {
+            regenDelays[a_target->GetFormID()] = settings->Health.RegenDelay;
+        }
     }
 
     float poise;
@@ -570,23 +648,26 @@ void PoiseAV::DamageAndCheckPoise(RE::Actor* a_target, RE::Actor* a_aggressor, f
         poise = avManager->GetActorValue(g_avName, a_target);
     }
 
-    // Check if the hit depleted the target's remaining poise.
-    if (poise <= 0.0f) {
+    // Souls-like mode: light actors stagger on every valid hit.
+    if (soulsLikeLightActor) {
+        HandlePoiseBreak(a_target, a_aggressor, poiseDamagePercent);
+    } else if (poise <= 0.0f) {
         HandlePoiseBreak(a_target, a_aggressor, poiseDamagePercent);
     }
 
     if (settings->Debug.LogStaggerCalcs && a_poiseDamage > 1.0f) {
         float currentPoise;
         float maxPoise;
-
         {
             std::lock_guard<std::shared_mutex> lk(avManager->mtx);
             currentPoise = avManager->GetActorValue(g_avName, a_target);
             maxPoise = avManager->GetActorValueMax(g_avName, a_target);
         }
 
-        logger::info(FMT_STRING("[Poise Damage] Target={} Damage={} CurrentPoise={} / {}"), a_target->GetName(),
-                     a_poiseDamage, currentPoise, maxPoise);
+        logger::info(FMT_STRING("[Poise Damage Applied] {}\n"
+                                "  Poise Damage Taken: {:.2f}\n"
+                                "  Remaining Poise: {:.2f} / {:.2f}"),
+                     a_target->GetName(), a_poiseDamage, currentPoise, maxPoise);
     }
 }
 
@@ -599,8 +680,11 @@ void PoiseAV::Update(RE::Actor* a_actor, float a_delta) {
 
     if (settings->Debug.LogActorCalcs &&
         (!runtime.currentProcess || !runtime.currentProcess->InHighProcess() || !a_actor->Is3DLoaded())) {
-        logger::info(FMT_STRING("[Poise Update Failed] Actor={} Process={} High={} 3D={}"), a_actor->GetName(),
-                     runtime.currentProcess != nullptr,
+        logger::info(FMT_STRING("[Poise Update Skipped] {}\n"
+                                "  Process Available: {}\n"
+                                "  High Process: {}\n"
+                                "  3D Loaded: {}"),
+                     a_actor->GetName(), runtime.currentProcess != nullptr,
                      runtime.currentProcess ? runtime.currentProcess->InHighProcess() : false, a_actor->Is3DLoaded());
     }
 
@@ -612,7 +696,15 @@ void PoiseAV::Update(RE::Actor* a_actor, float a_delta) {
     // auto* settings = Settings::GetSingleton();
 
     if (PoiseAVHUD::trueHUDInterface && settings->TrueHUD.SpecialBar) {
-        if (!CanDamageActor(a_actor)) {
+        auto actorState = a_actor->AsActorState();
+        const bool isStaggered = actorState && actorState->actorState2.staggered;
+
+        auto colorIt = poiseBreakColors.find(a_actor->GetFormID());
+
+        if (isStaggered && colorIt != poiseBreakColors.end()) {
+            PoiseAVHUD::trueHUDInterface->OverrideSpecialBarColor(a_actor->GetHandle(),
+                                                                  TRUEHUD_API::BarColorType::BarColor, colorIt->second);
+        } else if (!CanDamageActor(a_actor)) {
             PoiseAVHUD::trueHUDInterface->OverrideSpecialBarColor(
                 a_actor->GetHandle(), TRUEHUD_API::BarColorType::BarColor, settings->TrueHUD.SpecialBarDepletedColor);
         } else {
@@ -718,5 +810,46 @@ void PoiseAV::GarbageCollection() {
         }
 
         it = regenDelays.erase(it);
+    }
+}
+
+void PoiseAV::ApplyCreatureStaggerDamage(RE::Actor* a_target) {
+    if (!a_target) {
+        return;
+    }
+
+    auto settings = Settings::GetSingleton();
+
+    float mass = a_target->AsActorValueOwner()->GetBaseActorValue(RE::ActorValue::kMass);
+
+    if (mass < settings->Creature.StaggerDamageMassThreshold) {
+        return;
+    }
+
+    float damagePercent =
+        (mass - settings->Creature.StaggerDamageMassThreshold) * settings->Creature.StaggerDamagePerMass;
+
+    damagePercent = std::clamp(damagePercent, 0.0f, settings->Creature.StaggerDamageCap);
+
+    if (damagePercent <= 0.0f) {
+        return;
+    }
+
+    float maxHealth = a_target->AsActorValueOwner()->GetPermanentActorValue(RE::ActorValue::kHealth);
+
+    if (maxHealth <= 0.0f) {
+        return;
+    }
+
+    float healthDamage = maxHealth * damagePercent;
+
+    a_target->AsActorValueOwner()->DamageActorValue(RE::ActorValue::kHealth, healthDamage);
+
+    if (settings->Debug.LogStaggerCalcs) {
+        logger::info(FMT_STRING("[Creature Stagger Damage] {}\n"
+                                "  Mass: {:.2f}\n"
+                                "  Damage Percent: {:.1f}%\n"
+                                "  Health Damage: {:.1f}"),
+                     a_target->GetName(), mass, damagePercent * 100.0f, healthDamage);
     }
 }

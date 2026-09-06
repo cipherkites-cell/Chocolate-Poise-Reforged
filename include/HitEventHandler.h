@@ -159,8 +159,10 @@ public:
     float GetHandDamage(RE::Actor* a_actor, bool a_leftHand);
     float GetStaffDamage(RE::Actor* a_actor, RE::TESObjectWEAP* a_staff);
 
-    // For Honor Stamina integration
-    float GetStaminaMultiplier(RE::Actor* aggressor);
+    // Menu
+    float GetWeaponReferenceCap() const;
+    float GetGauntletReferenceCap() const;
+    float GetShieldReferenceCap() const;
 
 protected:
     struct Hooks {

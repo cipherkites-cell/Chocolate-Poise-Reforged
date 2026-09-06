@@ -18,30 +18,76 @@ float HitEventHandler::GetWeaponDamage(RE::TESObjectWEAP* a_weapon, bool ignoreW
     auto settings = Settings::GetSingleton();
     float weaponMult = 1.0f;
 
-    // weapon type calc
-
-    std::string weaponType = "Unknown";
+    // Weapon type calculation
+    std::string weaponType = "Misc";
 
     for (int index = a_weapon->numKeywords - 1; index >= 0; index--) {
-        if (a_weapon->keywords[index]) {
-            std::string keyword = a_weapon->keywords[index]->formEditorID.c_str();
-
-            auto pos = keyword.find("WeapType");
-            if (pos != 0) continue;
-
-            weaponType = keyword.substr(pos + 8, keyword.length());
-
-            if (weaponType == "Bow" && a_weapon->weaponData.animationType == RE::WEAPON_TYPE::kCrossbow)
-                weaponType = "Crossbow";
-
-            auto weaponMultiplier = _weaponMultiplierCache.find(weaponType);
-
-            if (weaponMultiplier != _weaponMultiplierCache.end()) {
-                weaponMult = weaponMultiplier->second;
-            }
-
-            break;
+        if (!a_weapon->keywords[index]) {
+            continue;
         }
+
+        std::string keyword = a_weapon->keywords[index]->formEditorID.c_str();
+
+        auto pos = keyword.find("WeapType");
+        if (pos != 0) {
+            continue;
+        }
+
+        weaponType = keyword.substr(pos + 8);
+
+        if (weaponType == "Bow" && a_weapon->weaponData.animationType == RE::WEAPON_TYPE::kCrossbow) {
+            weaponType = "Crossbow";
+        }
+
+        break;
+    }
+
+    if (weaponType == "Dagger") {
+        weaponMult = settings->WeaponTypes.Dagger;
+    } else if (weaponType == "Sword") {
+        weaponMult = settings->WeaponTypes.Sword;
+    } else if (weaponType == "Greatsword") {
+        weaponMult = settings->WeaponTypes.Greatsword;
+    } else if (weaponType == "WarAxe") {
+        weaponMult = settings->WeaponTypes.WarAxe;
+    } else if (weaponType == "Battleaxe") {
+        weaponMult = settings->WeaponTypes.Battleaxe;
+    } else if (weaponType == "Mace") {
+        weaponMult = settings->WeaponTypes.Mace;
+    } else if (weaponType == "Warhammer") {
+        weaponMult = settings->WeaponTypes.Warhammer;
+    } else if (weaponType == "Bow") {
+        weaponMult = settings->WeaponTypes.Bow;
+    } else if (weaponType == "Crossbow") {
+        weaponMult = settings->WeaponTypes.Crossbow;
+    } else if (weaponType == "Claw") {
+        weaponMult = settings->WeaponTypes.Claw;
+    } else if (weaponType == "Halberd") {
+        weaponMult = settings->WeaponTypes.Halberd;
+    } else if (weaponType == "Katana") {
+        weaponMult = settings->WeaponTypes.Katana;
+    } else if (weaponType == "Pike") {
+        weaponMult = settings->WeaponTypes.Pike;
+    } else if (weaponType == "Spear") {
+        weaponMult = settings->WeaponTypes.Spear;
+    } else if (weaponType == "QtrStaff") {
+        weaponMult = settings->WeaponTypes.QtrStaff;
+    } else if (weaponType == "Rapier") {
+        weaponMult = settings->WeaponTypes.Rapier;
+    } else if (weaponType == "Javelin") {
+        weaponMult = settings->WeaponTypes.Javelin;
+    } else if (weaponType == "Lance") {
+        weaponMult = settings->WeaponTypes.Lance;
+    } else if (weaponType == "LightGreatSword") {
+        weaponMult = settings->WeaponTypes.LightGreatSword;
+    } else if (weaponType == "Claymore") {
+        weaponMult = settings->WeaponTypes.Claymore;
+    } else if (weaponType == "Whip") {
+        weaponMult = settings->WeaponTypes.Whip;
+    } else if (weaponType == "Shield") {
+        weaponMult = settings->WeaponTypes.Shield;
+    } else {
+        weaponMult = settings->WeaponTypes.Misc;
     }
 
     float weightContrib = settings->Weapon.WeightContribution;
@@ -89,17 +135,16 @@ float HitEventHandler::GetWeaponDamage(RE::TESObjectWEAP* a_weapon, bool ignoreW
     float finalValue = std::lerp(minPoise, maxPoise, basePoiseFactor);
 
     if (settings->Debug.LogWeaponCalcs) {
-        float outputValue = std::clamp(finalValue * weaponMult, 0.0f, 200.0f);
-
-        logger::info(FMT_STRING("[Weapon Poise] Weapon={} Type={} Damage={} Weight={} "
-                                "MinDamage={} MaxDamage={} Normalized={} "
-                                "DamageContribution={} CurveFactor={} WeightMult={} "
-                                "BaseFactor={} WeaponMult={} Final={}"),
-                     a_weapon->GetName(), weaponType, currentDamage, a_weapon->weight, minDamage, maxDamage,
-                     normalizedDamage, damageContribution, r2, weightMultiplier, basePoiseFactor, weaponMult,
-                     outputValue);
+        logger::info(FMT_STRING("[Weapon Poise] {}\n"
+                                "  Damage: {:.0f}\n"
+                                "  Weight: {:.1f}\n"
+                                "  Damage Scaling: {:.1f}%\n"
+                                "  Weight Bonus: +{:.1f}%\n"
+                                "  Weapon Type Bonus: +{:.1f}%\n"
+                                "  Poise Damage: {:.2f}"),
+                     a_weapon->GetName(), currentDamage, a_weapon->weight, normalizedDamage * 100.0f,
+                     (weightMultiplier - 1.0f) * 100.0f, (weaponMult - 1.0f) * 100.0f, finalValue * weaponMult);
     }
-
     return std::clamp(finalValue * weaponMult, 0.0f, 200.0f);
 }
 
@@ -116,11 +161,6 @@ float HitEventHandler::CalculateWeaponStagger(RE::Actor* aggressor, RE::TESObjec
     }
 
     float weaponDamage = GetWeaponDamage(weapon);
-
-    if (settings->Debug.LogWeaponCalcs) {
-        logger::info(FMT_STRING("[Weapon Mult] Before={} Mult={} After={}"), weaponDamage, settings->Weapon.MeleeMult,
-                     weaponDamage * settings->Weapon.MeleeMult);
-    }
 
     return weaponDamage * settings->Weapon.MeleeMult;
 }
@@ -173,14 +213,19 @@ float HitEventHandler::CalculateProjectileStagger(RE::Actor* aggressor, RE::Proj
     stagger *= 1.0f + bowBonus;
 
     if (settings->Debug.LogWeaponCalcs) {
-        logger::info(FMT_STRING("[Projectile Calc] Weapon={} Type={} Ammo={} "
-                                "WeaponDamage={:.2f} WeaponFactor={:.2f} "
-                                "DrawFactor={:.3f} ArrowDamage={:.2f} "
-                                "ArrowMult={:.3f} ArrowContribution={:.2f} "
-                                "BowBonus={:.2f} Final={:.2f}"),
+        logger::info(FMT_STRING("[Projectile Poise] {}\n"
+                                "  Type: {}\n"
+                                "  Ammunition: {}\n"
+                                "  Weapon Damage: {:.0f}\n"
+                                "  Weapon Multiplier: {:.2f}x\n"
+                                "  Draw Strength Multiplier: {:.2f}x\n"
+                                "  Ammunition Damage: {:.0f}\n"
+                                "  Ammunition Contribution: {:.1f}%\n"
+                                "  Bow Stagger Bonus: {:.1f}%\n"
+                                "  Poise Damage: {:.2f}"),
                      data.weaponSource->GetName(), isCrossbow ? "Crossbow" : "Bow",
-                     data.ammoSource ? data.ammoSource->GetName() : "NULL", weaponDamage, weaponFactor, drawFactor,
-                     arrowDamage, settings->Weapon.ArrowDamageMult, arrowContribution, bowBonus, stagger);
+                     data.ammoSource ? data.ammoSource->GetName() : "None", weaponDamage, weaponFactor, drawFactor,
+                     arrowDamage, settings->Weapon.ArrowDamageMult * 100.0f, bowBonus * 100.0f, stagger);
     }
 
     return stagger;
@@ -207,11 +252,6 @@ bool HitEventHandler::IsShieldStrike(RE::Actor* actor, RE::HitData* hitData) {
 
     if (flags != 196608 && flags != 196609) {
         return false;
-    }
-
-    if (Settings::GetSingleton()->Debug.LogWeaponCalcs) {
-        logger::info(FMT_STRING("[Shield Strike FOUND] Actor={} Shield={} Flags={}"), actor->GetName(),
-                     shield->GetName(), flags);
     }
 
     return true;
@@ -286,16 +326,17 @@ float HitEventHandler::GetShieldDamage(RE::Actor* a_actor) {
     poiseDamage *= blockMultiplier;
 
     if (settings->Debug.LogWeaponCalcs) {
-        logger::info(FMT_STRING("[Shield Strike Calc] "
-                                "Shield={} Armor={} Weight={} "
-                                "ArmorNorm={} WeightNorm={} "
-                                "ArmorCurve={} "
-                                "BlockSkill={} BlockMult={} "
-                                "BaseFactor={} Final={}"),
-                     shield->GetName(), shield->GetArmorRating(), shield->GetWeight(), normalizedArmor,
-                     normalizedWeight, armorR2, blockSkill, blockMultiplier, baseFactor, poiseDamage);
+        logger::info(FMT_STRING("[Shield Poise] {}\n"
+                                "  Armor Rating: {:.0f}\n"
+                                "  Weight: {:.1f}\n"
+                                "  Armor Scaling: {:.1f}%\n"
+                                "  Weight Scaling: {:.1f}%\n"
+                                "  Block Skill: {:.0f}\n"
+                                "  Block Skill Bonus: +{:.1f}%\n"
+                                "  Poise Damage: {:.2f}"),
+                     shield->GetName(), shield->GetArmorRating(), shield->GetWeight(), normalizedArmor * 100.0f,
+                     normalizedWeight * 100.0f, blockSkill, (blockMultiplier - 1.0f) * 100.0f, poiseDamage);
     }
-
     return std::clamp(poiseDamage, 0.0f, 200.0f);
 }
 
@@ -377,19 +418,16 @@ float HitEventHandler::GetUnarmedDamage(RE::Actor* a_actor) {
         poiseDamage += gauntletBonus * armorTypeContribution;
 
         if (settings->Debug.LogWeaponCalcs) {
-            logger::info(FMT_STRING("[Gauntlet Poise] "
-                                    "Name={} Heavy={} "
-                                    "Armor={} Weight={} "
-                                    "ArmorNorm={} WeightNorm={} "
-                                    "ArmorCurve={} "
-                                    "ArmorContribution={} "
-                                    "WeightContribution={} "
-                                    "BaseFactor={} "
-                                    "ArmorTypeContribution={} "
-                                    "FinalBonus={}"),
-                         gauntlet->GetName(), gauntlet->IsHeavyArmor(), gauntlet->GetArmorRating(),
-                         gauntlet->GetWeight(), normalizedArmor, normalizedWeight, armorR2,
-                         settings->Unarmed.ArmorContribution, settings->Unarmed.WeightContribution, baseFactor,
+            logger::info(FMT_STRING("[Gauntlet Poise] {}\n"
+                                    "  Armor Type: {}\n"
+                                    "  Armor Rating: {:.0f}\n"
+                                    "  Weight: {:.1f}\n"
+                                    "  Armor Scaling: {:.1f}%\n"
+                                    "  Weight Scaling: {:.1f}%\n"
+                                    "  Armor Type Multiplier: {:.2f}x\n"
+                                    "  Poise Bonus: +{:.2f}"),
+                         gauntlet->GetName(), gauntlet->IsHeavyArmor() ? "Heavy" : "Light", gauntlet->GetArmorRating(),
+                         gauntlet->GetWeight(), normalizedArmor * 100.0f, normalizedWeight * 100.0f,
                          armorTypeContribution, gauntletBonus * armorTypeContribution);
         }
     }
@@ -499,9 +537,26 @@ float HitEventHandler::GetUnarmedDamage(RE::Actor* a_actor) {
     poiseDamage *= multiplier;
 
     if (settings->Debug.LogWeaponCalcs) {
-        logger::info("[Unarmed Calc] Actor={} AV={} Normalized={} Curve={} Skill={} SkillMult={} Gauntlet={} Final={}",
-                     a_actor->GetName(), unarmedDamage, normalizedDamage, r2, skillValue, skillMultiplier,
-                     gauntlet ? gauntlet->weight : 0.0f, poiseDamage);
+        const char* skillName = "None";
+
+        constexpr const char* skillNames[] = {"None",        "One-Handed",  "Two-Handed", "Archery",     "Block",
+                                              "Heavy Armor", "Light Armor", "Pickpocket", "Lockpicking", "Sneak",
+                                              "Alchemy",     "Speech",      "Alteration", "Conjuration", "Destruction",
+                                              "Illusion",    "Restoration", "Enchanting", "Smithing"};
+
+        if (settings->Unarmed.SkillType >= 0 && settings->Unarmed.SkillType <= 18) {
+            skillName = skillNames[settings->Unarmed.SkillType];
+        }
+
+        logger::info(FMT_STRING("[Unarmed Poise] {}\n"
+                                "  Unarmed Damage: {:.0f}\n"
+                                "  Skill: {} ({:.0f})\n"
+                                "  Skill Bonus: +{:.1f}%\n"
+                                "  Gauntlets: {}\n"
+                                "  Hand-to-Hand Multiplier: {:.2f}x\n"
+                                "  Poise Damage: {:.2f}"),
+                     a_actor->GetName(), unarmedDamage, skillName, skillValue, (skillMultiplier - 1.0f) * 100.0f,
+                     gauntlet ? gauntlet->GetName() : "None", multiplier, poiseDamage);
     }
 
     return std::clamp(poiseDamage, 0.0f, 200.0f);
@@ -619,11 +674,13 @@ float HitEventHandler::GetStaffDamage(RE::Actor* a_actor, RE::TESObjectWEAP* a_s
         totalDamage += poiseDamage;
 
         if (settings->Debug.LogMagicEffectCalcs) {
-            logger::info(
-                "[Staff Magic Damage] Actor={} Staff={} "
-                "AV={} Magnitude={} "
-                "EffectDamage={} Total={}",
-                a_actor->GetName(), a_staff->GetName(), avName, magnitude, poiseDamage, totalDamage);
+            logger::info(FMT_STRING("[Staff Poise] {}\n"
+                                    "  Staff: {}\n"
+                                    "  Effect: {}\n"
+                                    "  Magnitude: {:.1f}\n"
+                                    "  Effect Poise Damage: {:.2f}\n"
+                                    "  Total Poise Damage: {:.2f}"),
+                         a_actor->GetName(), a_staff->GetName(), avName, magnitude, poiseDamage, totalDamage);
         }
     }
 
@@ -654,13 +711,6 @@ bool HitEventHandler::IsCreature(RE::Actor* actor) {
 
     bool result = hasCreature || hasAnimal || hasDwarven;
 
-    auto settings = Settings::GetSingleton();
-
-    if (settings->Debug.LogWeaponCalcs && result) {
-        logger::info(FMT_STRING("[IsCreature] Actor={} Race={} Creature={} Animal={} Dwarven={} Result={}"),
-                     actor->GetName(), race->GetFormEditorID(), hasCreature, hasAnimal, hasDwarven, result);
-    }
-
     return result;
 }
 
@@ -678,8 +728,8 @@ float HitEventHandler::ApplyAttackMultiplier(RE::HitData* hitData, float stagger
     float attackMult = 1.0f;
 
     if (staggerOffset == 1.0f) {
-        // Power attacks naturally deal 2x poise damage
-        attackMult = 2.0f * settings->Attack.PowerAttackMult;
+        // Power attacks
+        attackMult = settings->Attack.PowerAttackMult;
     } else {
         // Normal attacks
         attackMult = settings->Attack.NormalAttackMult;
@@ -688,8 +738,11 @@ float HitEventHandler::ApplyAttackMultiplier(RE::HitData* hitData, float stagger
     float result = stagger * attackMult;
 
     if (settings->Debug.LogStaggerCalcs) {
-        logger::info(FMT_STRING("[Custom Attack Mult] Type={} Offset={} Before={} Mult={} After={}"),
-                     staggerOffset == 1.0f ? "Power" : "Normal", staggerOffset, stagger, attackMult, result);
+        logger::info(FMT_STRING("[Attack Poise] {}\n"
+                                "  Starting Poise: {:.2f}\n"
+                                "  Attack Multiplier: {:.2f}x\n"
+                                "  Poise After Attack Bonus: {:.2f}"),
+                     staggerOffset == 1.0f ? "Power Attack" : "Normal Attack", stagger, attackMult, result);
     }
 
     return result;
@@ -869,20 +922,15 @@ float HitEventHandler::ApplyArmorReduction(RE::Actor* target, float stagger) {
     // ============================================================
 
     if (settings->Debug.LogArmorCalcs) {
-        logger::info(FMT_STRING("[Armor Calc] Target={} "
-                                "Armor={} ArmorEffectiveness={} "
-                                "ArmorRatio={} "
-                                "Weight={} MaxWeight={} "
-                                "WeightContribution={} "
-                                "WeightMult={} "
-                                "BaseFactor={} "
-                                "Curve={} CurvedArmor={} "
-                                "NormalizedCurve={} "
-                                "Reduction={} FinalMult={} "
-                                "Before={} After={}"),
-                     target->GetName(), totalArmor, armorEffectiveness, armorRatio, totalArmorWeight, kMaxArmorWeight,
-                     weightContribution, weightMultiplier, baseArmorFactor, curveStrength, curvedArmor, normalizedCurve,
-                     armorReduction, armorMultiplier, preArmorStagger, stagger);
+        logger::info(FMT_STRING("[Armor Poise] {}\n"
+                                "  Armor Rating: {:.0f}\n"
+                                "  Armor Effectiveness: {:.0f}%\n"
+                                "  Armor Weight: {:.1f}\n"
+                                "  Weight Bonus: +{:.1f}%\n"
+                                "  Poise Reduction: {:.1f}%\n"
+                                "  Poise Damage: {:.2f} -> {:.2f}"),
+                     target->GetName(), totalArmor, armorEffectiveness * 100.0f, totalArmorWeight,
+                     (weightMultiplier - 1.0f) * 100.0f, armorReduction * 100.0f, preArmorStagger, stagger);
     }
 
     return stagger;
@@ -909,11 +957,12 @@ float HitEventHandler::ApplyBlockingMultiplier(RE::HitData* hitData, RE::Actor* 
     blockMult = std::clamp(blockMult, 0.0f, 1.0f);
 
     if (settings->Debug.LogArmorCalcs) {
-        logger::info(FMT_STRING("Block Calc: PercentBlocked={} PowerAttack={} "
-                                "EffectiveBlock={} BlockingMult={} PowerAttackBlockingMult={} "
-                                "FinalMult={} Before={} After={}"),
-                     hitData->percentBlocked, isPowerAttack, blockAmount, settings->Blocking.BlockingMult,
-                     settings->Blocking.PowerAttackBlockingMult, blockMult, stagger, stagger * blockMult);
+        logger::info(FMT_STRING("[Block Poise] {}\n"
+                                "  Attack Blocked: {:.0f}%\n"
+                                "  Block Effectiveness: {:.0f}%\n"
+                                "  Poise Damage: {:.2f} -> {:.2f}"),
+                     isPowerAttack ? "Power Attack" : "Normal Attack", hitData->percentBlocked * 100.0f,
+                     blockAmount * 100.0f, stagger, stagger * blockMult);
     }
 
     return stagger * blockMult;
@@ -927,12 +976,6 @@ float HitEventHandler::RecalculateStagger(RE::Actor* target, RE::Actor* aggresso
     auto sourceRef = hitData->sourceRef.get().get();
 
     bool isCreature = aggressor && IsCreature(aggressor);
-
-    if (settings->Debug.LogStaggerCalcs) {
-        logger::info(FMT_STRING("[Recalculate START] Target={} Aggressor={} Weapon={} Skill={}"),
-                     target ? target->GetName() : "NULL", aggressor ? aggressor->GetName() : "NULL",
-                     hitData->weapon ? hitData->weapon->GetName() : "NULL", magic_enum::enum_name(hitData->skill));
-    }
 
     // ==========================
     // Bash Attacks
@@ -1013,10 +1056,9 @@ float HitEventHandler::RecalculateStagger(RE::Actor* target, RE::Actor* aggresso
                 creatureWeight = it->second;
             }
         }
-
         // Normalize creature weight:
         // 0.5 = minimum (1.0x)
-        // 4.0 = maximum (2.0x)
+        // 4.0 = maximum (2.5x)
         float normalizedWeight = std::clamp((creatureWeight - 0.5f) / (4.0f - 0.5f), 0.0f, 1.0f);
 
         // Apply weight scaling curve
@@ -1038,15 +1080,16 @@ float HitEventHandler::RecalculateStagger(RE::Actor* target, RE::Actor* aggresso
         stagger = baseStagger * settings->Creature.DamageMultiplier;
 
         if (settings->Debug.LogWeaponCalcs) {
-            logger::info(FMT_STRING("[Creature Calc] "
-                                    "Aggressor={} Race={} "
-                                    "UnarmedDamage={} AttackMult={} "
-                                    "Weight={} Normalized={} "
-                                    "Curve={} CreatureMult={} "
-                                    "ClampedBase={} DamageMult={} Final={}"),
-                         aggressor->GetName(), race ? race->GetName() : "NULL", unarmedDamage, attackMult,
-                         creatureWeight, normalizedWeight, settings->Creature.ScalingCurve, creatureMultiplier,
-                         baseStagger, settings->Creature.DamageMultiplier, stagger);
+            logger::info(FMT_STRING("[Creature Poise] {}\n"
+                                    "  Race: {}\n"
+                                    "  Creature Base Damage: {:.0f}\n"
+                                    "  Creature Weight: {:.2f}\n"
+                                    "  Weight Multiplier: {:.2f}x\n"
+                                    "  Attack Multiplier: {:.2f}x\n"
+                                    "  Creature Damage Multiplier: {:.2f}x\n"
+                                    "  Poise Damage: {:.2f}"),
+                         aggressor->GetName(), race ? race->GetName() : "Unknown", unarmedDamage, creatureWeight,
+                         creatureMultiplier, attackMult, settings->Creature.DamageMultiplier, stagger);
         }
     }
 
@@ -1054,44 +1097,10 @@ float HitEventHandler::RecalculateStagger(RE::Actor* target, RE::Actor* aggresso
     // No Skill / Physical Damage
     // ==========================
     else if (hitData->skill == RE::ActorValue::kNone) {
-        if (settings->Debug.LogWeaponCalcs) {
-            logger::critical(FMT_STRING("[kNone ENTER] Target={} Aggressor={} TotalDamage={} PhysicalDamage={} "
-                                        "Flags={} Source={} Weapon={}"),
-                             target ? target->GetName() : "NULL", aggressor ? aggressor->GetName() : "NULL",
-                             hitData->totalDamage, hitData->physicalDamage, hitData->flags.underlying(),
-                             sourceRef ? sourceRef->GetName() : "NULL",
-                             hitData->weapon ? hitData->weapon->GetName() : "NULL");
-        }
-
         if (aggressor) {
-            RE::TESRace* race = nullptr;
-            float unarmedDamage = 0.0f;
-
-            if (settings->Debug.LogWeaponCalcs) {
-                race = aggressor->GetRace();
-                if (auto* avOwner = aggressor->AsActorValueOwner()) {
-                    unarmedDamage = avOwner->GetActorValue(RE::ActorValue::kUnarmedDamage);
-                }
-
-                logger::info(FMT_STRING("[Unarmed Data] Aggressor={} Race={} Weapon={} UnarmedAV={} PhysicalDamage={}"),
-                             aggressor->GetName(), race ? race->GetName() : "NULL",
-                             hitData->weapon ? hitData->weapon->GetName() : "NONE", unarmedDamage,
-                             hitData->physicalDamage);
-            }
-
             stagger = GetUnarmedDamage(aggressor);
-
-            if (settings->Debug.LogWeaponCalcs) {
-                logger::info(
-                    FMT_STRING(
-                        "[Unarmed Result] Aggressor={} Race={} Weapon={} UnarmedAV={} PhysicalDamage={} Final={}"),
-                    aggressor->GetName(), race ? race->GetName() : "NULL",
-                    hitData->weapon ? hitData->weapon->GetName() : "NONE", unarmedDamage, hitData->physicalDamage,
-                    stagger);
-            }
         }
     }
-
     // ==========================
     // Poise Mitigation Calcs
     // ==========================
@@ -1102,15 +1111,9 @@ float HitEventHandler::RecalculateStagger(RE::Actor* target, RE::Actor* aggresso
     stagger = ApplyBlockingMultiplier(hitData, target, stagger);
 
     if (settings->Debug.LogStaggerCalcs) {
-        float staggerOffset = 0.0f;
-
-        if (hitData->attackData) {
-            staggerOffset = hitData->attackData->data.staggerOffset;
-        }
-
-        logger::info(FMT_STRING("[RecalculateStagger END] Target={} Aggressor={} AttackType={} FinalStagger={}"),
-                     target ? target->GetName() : "NONE", aggressor ? aggressor->GetName() : "NONE",
-                     staggerOffset == 1.0f ? "Power" : "Normal", stagger);
+        logger::info(FMT_STRING("[Poise Result] {} -> {}\n"
+                                "  Final Poise Damage: {:.2f}"),
+                     aggressor ? aggressor->GetName() : "Environment", target ? target->GetName() : "Unknown", stagger);
     }
     return stagger;
 }
@@ -1120,7 +1123,6 @@ void HitEventHandler::PreProcessHit(RE::Actor* target, RE::HitData* hitData) {
         return;
     }
 
-    auto settings = Settings::GetSingleton();
     auto poiseAV = PoiseAV::GetSingleton();
 
     auto aggressor = hitData->aggressor ? hitData->aggressor.get().get() : nullptr;
@@ -1130,30 +1132,7 @@ void HitEventHandler::PreProcessHit(RE::Actor* target, RE::HitData* hitData) {
         return;
     }
 
-    // Skip lethal hits
-    // auto* targetAVOwner = target->AsActorValueOwner();
-    // if (!targetAVOwner) {
-    //     return;
-    // }
-
-    // if (targetAVOwner->GetActorValue(RE::ActorValue::kHealth) <= hitData->totalDamage) {
-    //     hitData->stagger = 0;
-    //     return;
-    // }
-
-    if (settings->Debug.LogStaggerCalcs) {
-        logger::info(
-            FMT_STRING("[PreProcessHit START] Target={} Aggressor={} TotalDamage={} PhysicalDamage={} Skill={}"),
-            target->GetName(), aggressor ? aggressor->GetName() : "ENVIRONMENT", hitData->totalDamage,
-            hitData->physicalDamage, magic_enum::enum_name(hitData->skill));
-    }
-
     auto poiseDamage = RecalculateStagger(target, aggressor, hitData);
-
-    if (settings->Debug.LogStaggerCalcs) {
-        logger::info(FMT_STRING("[PreProcessHit - End] Target={} Aggressor={} HitData={} Damage={}"), target->GetName(),
-                     aggressor ? aggressor->GetName() : "NULL", fmt::ptr(hitData), poiseDamage);
-    }
 
     if (poiseDamage > 0.0f) {
         poiseAV->DamageAndCheckPoise(target, aggressor, poiseDamage, hitData);
@@ -1341,12 +1320,15 @@ float HitEventHandler::GetHandDamage(RE::Actor* a_actor, bool a_leftHand) {
             totalDamage += poiseDamage;
 
             if (settings->Debug.LogMagicEffectCalcs) {
-                logger::info(
-                    "[Magic Hand Damage] Actor={} Hand={} "
-                    "Spell={} AV={} Magnitude={} "
-                    "EffectDamage={} Total={}",
-                    a_actor->GetName(), a_leftHand ? "Left" : "Right", spell->GetName(), avName, magnitude, poiseDamage,
-                    totalDamage);
+                logger::info(FMT_STRING("[Magic Poise] {}\n"
+                                        "  Hand: {}\n"
+                                        "  Spell: {}\n"
+                                        "  Effect: {}\n"
+                                        "  Magnitude: {:.1f}\n"
+                                        "  Poise Damage: {:.2f}\n"
+                                        "  Total Poise Damage: {:.2f}"),
+                             a_actor->GetName(), a_leftHand ? "Left" : "Right", spell->GetName(), avName, magnitude,
+                             poiseDamage, totalDamage);
             }
         }
 
@@ -1356,11 +1338,21 @@ float HitEventHandler::GetHandDamage(RE::Actor* a_actor, bool a_leftHand) {
     return 0.0f;
 }
 
-// For Honor Stamina
-float HitEventHandler::GetStaminaMultiplier(RE::Actor* aggressor) {
-    if (!Integrations::getStaminaMultiplier || !aggressor) {
-        return 1.0f;
-    }
+// For gear scaling / menu
+float HitEventHandler::GetWeaponReferenceCap() const {
+    const auto* settings = Settings::GetSingleton();
 
-    return Integrations::getStaminaMultiplier(aggressor);
+    return _maxWeapon ? _maxWeapon->GetAttackDamage() * settings->Global.EquipmentReferenceMultiplier : 0.0f;
+}
+
+float HitEventHandler::GetGauntletReferenceCap() const {
+    const auto* settings = Settings::GetSingleton();
+
+    return _maxGauntlet ? _maxGauntlet->GetArmorRating() * settings->Global.EquipmentReferenceMultiplier : 0.0f;
+}
+
+float HitEventHandler::GetShieldReferenceCap() const {
+    const auto* settings = Settings::GetSingleton();
+
+    return _maxShield ? _maxShield->GetArmorRating() * settings->Global.EquipmentReferenceMultiplier : 0.0f;
 }

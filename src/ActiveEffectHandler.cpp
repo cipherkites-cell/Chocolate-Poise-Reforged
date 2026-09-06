@@ -61,14 +61,23 @@ void ActiveEffectHandler::ProcessValueModifier(RE::Actor* a_target, RE::ActorVal
     const bool logMagic = settings->Debug.LogMagicEffectCalcs && std::abs(a_magnitudeDelta) >= 0.1f;
 
     if (logMagic) {
-        logger::info("[Magic Entry] Target={} Aggressor={} SameActor={} AV={} Magnitude={}", a_target->GetName(),
-                     a_aggressor ? a_aggressor->GetName() : "NULL", a_aggressor == a_target, avName, a_magnitudeDelta);
+        logger::info(
+            "[Magic Poise] {}\n"
+            "  Attacker: {}\n"
+            "  Effect: {}\n"
+            "  Effect Strength: {:.2f}",
+            a_target->GetName(), a_aggressor ? a_aggressor->GetName() : "None", avName, a_magnitudeDelta);
     }
 
     float poiseDamage = effectMultiplier * a_magnitudeDelta;
 
     if (logMagic) {
-        logger::info("[Magic Base] Magnitude={} Mult={} Damage={}", a_magnitudeDelta, effectMultiplier, poiseDamage);
+        logger::info(
+            "[Magic Base Poise] {}\n"
+            "  Effect Strength: {:.2f}\n"
+            "  Effect Multiplier: {:.2f}x\n"
+            "  Starting Poise Damage: {:.2f}",
+            a_target->GetName(), a_magnitudeDelta, effectMultiplier, poiseDamage);
     }
 
     if (poiseDamage <= 0.0f) {
@@ -91,7 +100,11 @@ void ActiveEffectHandler::ProcessValueModifier(RE::Actor* a_target, RE::ActorVal
         poiseDamage *= baseMult;
 
         if (logMagic) {
-            logger::info("[Perk Mult] Mult={} Before={} After={}", baseMult, before, poiseDamage);
+            logger::info(
+                "[Magic Perks] {}\n"
+                "  Perk Damage Modifier: {:.2f}x\n"
+                "  Poise Damage: {:.2f} -> {:.2f}",
+                a_target->GetName(), baseMult, before, poiseDamage);
         }
 
         if (poiseDamage > 0.0f) {
@@ -102,7 +115,11 @@ void ActiveEffectHandler::ProcessValueModifier(RE::Actor* a_target, RE::ActorVal
             poiseDamage *= damageMultiplier;
 
             if (logMagic) {
-                logger::info("[Damage Mult] Mult={} Before={} After={}", damageMultiplier, damageBefore, poiseDamage);
+                logger::info(
+                    "[Magic Difficulty] {}\n"
+                    "  Difficulty Damage Modifier: {:.2f}x\n"
+                    "  Poise Damage: {:.2f} -> {:.2f}",
+                    a_target->GetName(), damageMultiplier, damageBefore, poiseDamage);
             }
         }
     }
@@ -116,8 +133,11 @@ void ActiveEffectHandler::ProcessValueModifier(RE::Actor* a_target, RE::ActorVal
     poiseDamage *= settings->Magic.DamageMult;
 
     if (logMagic) {
-        logger::info("[Magic Damage Mult] Mult={} Before={} After={}", settings->Magic.DamageMult, magicDamageBefore,
-                     poiseDamage);
+        logger::info(
+            "[Magic Damage Modifier] {}\n"
+            "  Magic Damage Modifier: {:.2f}x\n"
+            "  Poise Damage: {:.2f} -> {:.2f}",
+            a_target->GetName(), settings->Magic.DamageMult, magicDamageBefore, poiseDamage);
     }
 
     //
@@ -132,7 +152,11 @@ void ActiveEffectHandler::ProcessValueModifier(RE::Actor* a_target, RE::ActorVal
         poiseDamage = 25.0f + (excess / (1.0f + (excess / 100.0f)));
 
         if (logMagic) {
-            logger::info("[Magic Cap] Before={} After={}", before, poiseDamage);
+            logger::info(
+                "[Magic Scaling] {}\n"
+                "  Poise Damage Before Scaling: {:.2f}\n"
+                "  Poise Damage After Scaling: {:.2f}",
+                a_target->GetName(), before, poiseDamage);
         }
     }
 
@@ -141,8 +165,12 @@ void ActiveEffectHandler::ProcessValueModifier(RE::Actor* a_target, RE::ActorVal
     poiseDamage = ApplyMagicPoiseResistance(a_target, poiseDamage);
 
     if (logMagic) {
-        logger::info("[Magic Final] Target={} AV={} Final={} BeforeResist={}", a_target->GetName(), avName, poiseDamage,
-                     beforeResist);
+        logger::info(
+            "[Magic Final Poise] {}\n"
+            "  Effect: {}\n"
+            "  Before Magic Resistance: {:.2f}\n"
+            "  Final Poise Damage: {:.2f}",
+            a_target->GetName(), avName, beforeResist, poiseDamage);
     }
 
     if (poiseDamage < 1.0f) {
@@ -157,34 +185,28 @@ float ActiveEffectHandler::ApplyMagicPoiseResistance(RE::Actor* a_target, float 
         return a_damage;
     }
 
-    auto settings = Settings::GetSingleton();
+    auto* settings = Settings::GetSingleton();
 
     const float effectiveResist = GetEffectiveMagicResistance(a_target);
-
-    float finalMult = 1.0f;
-    float reduction = 0.0f;
-
-    if (effectiveResist >= 0.0f) {
-        const float normalized = effectiveResist / 100.0f;
-
-        const float scaled = normalized * (1.5f * settings->Magic.ResistanceMult);
-
-        reduction = scaled / (1.0f + scaled);
-
-        finalMult = 1.0f - reduction;
-    } else {
-        const float weakness = std::abs(effectiveResist) / 100.0f;
-
-        finalMult = 1.0f + weakness;
-
-        reduction = -weakness;
-    }
-
+    const float finalMult = 1.0f - (effectiveResist / 100.0f);
     const float finalDamage = a_damage * finalMult;
 
     if (settings->Debug.LogMagicEffectCalcs && a_damage >= 1.0f) {
-        logger::info("[Magic Poise Resist] Target={} Effective={} Reduction={} Mult={} Before={} After={}",
-                     a_target->GetName(), effectiveResist, reduction, finalMult, a_damage, finalDamage);
+        if (effectiveResist >= 0.0f) {
+            logger::info(
+                "[Magic Resistance] {}\n"
+                "  Effective Magic Resistance: {:.1f}%\n"
+                "  Poise Damage Reduction: {:.1f}%\n"
+                "  Poise Damage: {:.2f} -> {:.2f}",
+                a_target->GetName(), effectiveResist, effectiveResist, a_damage, finalDamage);
+        } else {
+            logger::info(
+                "[Magic Resistance] {}\n"
+                "  Effective Magic Resistance: {:.1f}%\n"
+                "  Poise Damage Increase: {:.1f}%\n"
+                "  Poise Damage: {:.2f} -> {:.2f}",
+                a_target->GetName(), effectiveResist, -effectiveResist, a_damage, finalDamage);
+        }
     }
 
     return finalDamage;
@@ -200,6 +222,8 @@ float ActiveEffectHandler::GetEffectiveMagicResistance(RE::Actor* a_target) {
     if (!avOwner) {
         return 0.0f;
     }
+
+    auto* settings = Settings::GetSingleton();
 
     const float magicResist = avOwner->GetActorValue(RE::ActorValue::kResistMagic);
 
@@ -217,7 +241,18 @@ float ActiveEffectHandler::GetEffectiveMagicResistance(RE::Actor* a_target) {
         effectiveResist += GetBladeAndBluntMagicResistance(a_target) * 100.0f;
     }
 
-    return std::clamp(effectiveResist, -100.0f, 100.0f);
+    effectiveResist = std::clamp(effectiveResist, -100.0f, 100.0f);
+
+    if (effectiveResist <= 0.0f) {
+        return effectiveResist;
+    }
+
+    const float normalized = effectiveResist / 100.0f;
+    const float scaled = normalized * (1.5f * settings->Magic.ResistanceMult);
+
+    const float reduction = scaled / (1.0f + scaled);
+
+    return reduction * 100.0f;
 }
 
 float ActiveEffectHandler::GetBladeAndBluntMagicResistance(RE::Actor* a_target) {

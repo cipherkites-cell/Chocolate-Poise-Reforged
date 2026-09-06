@@ -34,6 +34,7 @@ public:
                              RE::HitData* a_hitData = nullptr);
     void Update(RE::Actor* a_actor, float a_delta);
     void GarbageCollection();
+    void ApplyCreatureStaggerDamage(RE::Actor* a_target);
 
     void Cast_Spell(RE::Actor* a_actor, std::string a_spell, float a_mag) {
         if (const auto e_spell = RE::TESForm::LookupByEditorID<RE::MagicItem>(a_spell); e_spell) {

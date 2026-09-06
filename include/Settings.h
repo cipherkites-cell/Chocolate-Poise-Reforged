@@ -58,7 +58,7 @@ public:
 
         float RegenRate{0.045f};
 
-        float RegenDelay{1.0f};
+        float RegenDelay{4.0f};
 
     } Health;
 
@@ -93,6 +93,35 @@ public:
     } Weapon;
 
     // ==========================
+    // Weapon Type Multipliers
+    // ==========================
+    struct {
+        float Dagger{0.95f};
+        float Sword{1.00f};
+        float Greatsword{1.03f};
+        float WarAxe{1.02f};
+        float Battleaxe{1.04f};
+        float Mace{1.02f};
+        float Warhammer{1.05f};
+        float Bow{1.00f};
+        float Crossbow{1.05f};
+        float Claw{0.95f};
+        float Halberd{1.03f};
+        float Katana{1.00f};
+        float Pike{1.01f};
+        float Spear{1.01f};
+        float QtrStaff{1.01f};
+        float Rapier{0.97f};
+        float Javelin{1.01f};
+        float Lance{1.03f};
+        float LightGreatSword{1.01f};
+        float Claymore{1.04f};
+        float Whip{0.95f};
+        float Shield{1.00f};
+        float Misc{1.00f};
+    } WeaponTypes;
+
+    // ==========================
     // Unarmed Damage
     // ==========================
     struct {
@@ -100,16 +129,16 @@ public:
         float ArmorContribution{1.0f};
 
         // How much gauntlet weight contributes to poise
-        float WeightContribution{0.15f};
+        float WeightContribution{0.2f};
 
         // How much the selected skill contributes (0.40 = +40% at skill 100)
-        float SkillContribution{0.40f};
+        float SkillContribution{0.25f};
 
         // Additional multiplier applied when wearing Heavy Armor gauntlets
         float HeavyGauntletContribution{1.0f};
 
         // Additional multiplier applied when wearing Light Armor gauntlets
-        float LightGauntletContribution{0.80f};
+        float LightGauntletContribution{1.0f};
 
         // Skill used for scaling
         // 0=None, 1=OneHanded, 2=TwoHanded, ...
@@ -121,10 +150,11 @@ public:
     // Creature Damage
     // ==========================
     struct {
-        float DamageMultiplier{1.5f};
-
-        float ScalingCurve{4.0f};
-
+        float DamageMultiplier{1.0f};
+        float ScalingCurve{3.0f};
+        float StaggerDamageMassThreshold{1.0f};
+        float StaggerDamagePerMass{0.05f};
+        float StaggerDamageCap{0.15f};
     } Creature;
 
     // ==========================
@@ -137,7 +167,7 @@ public:
 
         float BlockingMult{1.0f};
 
-        float PowerAttackBlockingMult{0.5f};
+        float PowerAttackBlockingMult{0.75f};
 
     } Blocking;
 
@@ -159,7 +189,7 @@ public:
     struct {
         float NormalAttackMult{1.0f};
 
-        float PowerAttackMult{1.0f};
+        float PowerAttackMult{2.0f};
 
         float AttackOfOpportunityMult{1.5f};
 
@@ -185,11 +215,11 @@ public:
 
         float DifficultyScaling{0.25f};
 
-        float WeaponScalingCurve{2.5f};
+        float WeaponScalingCurve{1.5f};
 
-        float ArmorScalingCurve{2.5f};
+        float ArmorScalingCurve{1.5f};
 
-        float EquipmentReferenceMultiplier{5.0f};
+        float EquipmentReferenceMultiplier{4.0f};
 
         float LevelDifferenceMult{0.01f};
 
@@ -215,6 +245,9 @@ public:
         uint32_t SpecialBarNormalColor{0xFFFF00};
 
         uint32_t SpecialBarDepletedColor{0x808080};
+        uint32_t PoiseBreakNormalColor{0xFFFF00};
+        uint32_t PoiseBreakLargeColor{0xFFA500};
+        uint32_t PoiseBreakMassiveColor{0xFF0000};
 
     } TrueHUD;
 

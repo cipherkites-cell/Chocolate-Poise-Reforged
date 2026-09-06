@@ -87,6 +87,10 @@ void Settings::LoadINI(const wchar_t* a_path) {
         return defaultVal;
     };
 
+    auto getFloat = [&](const char* section, const char* key, float defaultVal) -> float {
+        return static_cast<float>(ini.GetDoubleValue(section, key, defaultVal));
+    };
+
     auto getBoolVal = [&](const char* primarySec, const char* primaryKey, const char* altSec, const char* altKey,
                           bool defaultVal) -> bool {
         if (ini.GetValue(primarySec, primaryKey)) {
@@ -127,6 +131,31 @@ void Settings::LoadINI(const wchar_t* a_path) {
     Weapon.BowDamageMult =
         getFloatVal("Weapon", "BowDamageMult", "Damage Settings", "Bow Damage Mult", Weapon.BowDamageMult);
 
+    // Weapon Type Multipliers
+    WeaponTypes.Dagger = getFloat("Weapon Types", "Dagger", WeaponTypes.Dagger);
+    WeaponTypes.Sword = getFloat("Weapon Types", "Sword", WeaponTypes.Sword);
+    WeaponTypes.Greatsword = getFloat("Weapon Types", "Greatsword", WeaponTypes.Greatsword);
+    WeaponTypes.WarAxe = getFloat("Weapon Types", "WarAxe", WeaponTypes.WarAxe);
+    WeaponTypes.Battleaxe = getFloat("Weapon Types", "Battleaxe", WeaponTypes.Battleaxe);
+    WeaponTypes.Mace = getFloat("Weapon Types", "Mace", WeaponTypes.Mace);
+    WeaponTypes.Warhammer = getFloat("Weapon Types", "Warhammer", WeaponTypes.Warhammer);
+    WeaponTypes.Bow = getFloat("Weapon Types", "Bow", WeaponTypes.Bow);
+    WeaponTypes.Crossbow = getFloat("Weapon Types", "Crossbow", WeaponTypes.Crossbow);
+    WeaponTypes.Claw = getFloat("Weapon Types", "Claw", WeaponTypes.Claw);
+    WeaponTypes.Halberd = getFloat("Weapon Types", "Halberd", WeaponTypes.Halberd);
+    WeaponTypes.Katana = getFloat("Weapon Types", "Katana", WeaponTypes.Katana);
+    WeaponTypes.Pike = getFloat("Weapon Types", "Pike", WeaponTypes.Pike);
+    WeaponTypes.Spear = getFloat("Weapon Types", "Spear", WeaponTypes.Spear);
+    WeaponTypes.QtrStaff = getFloat("Weapon Types", "QtrStaff", WeaponTypes.QtrStaff);
+    WeaponTypes.Rapier = getFloat("Weapon Types", "Rapier", WeaponTypes.Rapier);
+    WeaponTypes.Javelin = getFloat("Weapon Types", "Javelin", WeaponTypes.Javelin);
+    WeaponTypes.Lance = getFloat("Weapon Types", "Lance", WeaponTypes.Lance);
+    WeaponTypes.LightGreatSword = getFloat("Weapon Types", "LightGreatSword", WeaponTypes.LightGreatSword);
+    WeaponTypes.Claymore = getFloat("Weapon Types", "Claymore", WeaponTypes.Claymore);
+    WeaponTypes.Whip = getFloat("Weapon Types", "Whip", WeaponTypes.Whip);
+    WeaponTypes.Shield = getFloat("Weapon Types", "Shield", WeaponTypes.Shield);
+    WeaponTypes.Misc = getFloat("Weapon Types", "Misc", WeaponTypes.Misc);
+
     // Unarmed Damage
     Unarmed.ArmorContribution = getFloatVal("Unarmed", "ArmorContribution", "Unarmed Damage Settings",
                                             "Armor Contribution", Unarmed.ArmorContribution);
@@ -151,6 +180,16 @@ void Settings::LoadINI(const wchar_t* a_path) {
 
     Creature.ScalingCurve =
         getFloatVal("Creature", "ScalingCurve", "Damage Settings", "Creature Scaling Curve", Creature.ScalingCurve);
+
+    Creature.StaggerDamageMassThreshold =
+        getFloatVal("Creature", "StaggerDamageMassThreshold", "Creature Damage", "Stagger Damage Mass Threshold",
+                    Creature.StaggerDamageMassThreshold);
+
+    Creature.StaggerDamagePerMass = getFloatVal("Creature", "StaggerDamagePerMass", "Creature Damage",
+                                                "Stagger Damage Per Mass", Creature.StaggerDamagePerMass);
+
+    Creature.StaggerDamageCap =
+        getFloatVal("Creature", "StaggerDamageCap", "Creature Damage", "Stagger Damage Cap", Creature.StaggerDamageCap);
 
     // Bash / Blocking
     Blocking.BashMult = getFloatVal("Blocking", "BashMult", "Damage Settings", "Bash Mult", Blocking.BashMult);
@@ -223,6 +262,17 @@ void Settings::LoadINI(const wchar_t* a_path) {
     if (auto depletedColor = ini.GetValue("TrueHUD", "SpecialBarDepletedColor", nullptr)) {
         TrueHUD.SpecialBarDepletedColor = std::stoul(depletedColor, nullptr, 16);
     }
+    if (auto normalImpactColor = ini.GetValue("TrueHUD", "PoiseBreakNormalColor", nullptr)) {
+        TrueHUD.PoiseBreakNormalColor = std::stoul(normalImpactColor, nullptr, 16);
+    }
+
+    if (auto largeImpactColor = ini.GetValue("TrueHUD", "PoiseBreakLargeColor", nullptr)) {
+        TrueHUD.PoiseBreakLargeColor = std::stoul(largeImpactColor, nullptr, 16);
+    }
+
+    if (auto massiveImpactColor = ini.GetValue("TrueHUD", "PoiseBreakMassiveColor", nullptr)) {
+        TrueHUD.PoiseBreakMassiveColor = std::stoul(massiveImpactColor, nullptr, 16);
+    }
 
     // Debug
     Debug.LogWeaponCalcs = ini.GetBoolValue("Debug", "LogWeaponCalcs", Debug.LogWeaponCalcs);
@@ -250,8 +300,10 @@ void Settings::LoadINI(const wchar_t* a_path) {
                  Unarmed.ArmorContribution, Unarmed.WeightContribution, Unarmed.SkillContribution,
                  Unarmed.HeavyGauntletContribution, Unarmed.LightGauntletContribution, Unarmed.SkillType);
 
-    logger::info(FMT_STRING("  [Creature] DamageMultiplier={} ScalingCurve={}"), Creature.DamageMultiplier,
-                 Creature.ScalingCurve);
+    logger::info(FMT_STRING("  [Creature] DamageMultiplier={} ScalingCurve={} "
+                            "StaggerDamageMassThreshold={} StaggerDamagePerMass={} StaggerDamageCap={}"),
+                 Creature.DamageMultiplier, Creature.ScalingCurve, Creature.StaggerDamageMassThreshold,
+                 Creature.StaggerDamagePerMass, Creature.StaggerDamageCap);
 
     logger::info(FMT_STRING("  [Blocking] BashMult={} PowerBashMult={} BlockingMult={} PowerAttackBlockingMult={}"),
                  Blocking.BashMult, Blocking.PowerBashMult, Blocking.BlockingMult, Blocking.PowerAttackBlockingMult);
@@ -273,8 +325,10 @@ void Settings::LoadINI(const wchar_t* a_path) {
     logger::info(FMT_STRING("  [Impact] Normal={} Large={} Massive={}"), Impact.Normal, Impact.Large, Impact.Massive);
     logger::info(FMT_STRING("  [TrueHUD] SpecialBar={} (IgnoreValhalla={})"), TrueHUD.SpecialBar,
                  TrueHUD.IgnoreValhallaCombat);
-    logger::info(FMT_STRING("  [TrueHUD Colors] Normal=0x{:X} Depleted=0x{:X}"), TrueHUD.SpecialBarNormalColor,
-                 TrueHUD.SpecialBarDepletedColor);
+    logger::info(FMT_STRING("  [TrueHUD Colors] Normal=0x{:X} Depleted=0x{:X} PoiseBreakNormal=0x{:X} "
+                            "PoiseBreakLarge=0x{:X} PoiseBreakMassive=0x{:X}"),
+                 TrueHUD.SpecialBarNormalColor, TrueHUD.SpecialBarDepletedColor, TrueHUD.PoiseBreakNormalColor,
+                 TrueHUD.PoiseBreakLargeColor, TrueHUD.PoiseBreakMassiveColor);
     logger::info(FMT_STRING("  [Debug] Weapon={} Unarmed={} Armor={} MagicEffects={} Stagger={} Perks={} Actors={}"),
                  Debug.LogWeaponCalcs, Debug.LogUnarmedCalcs, Debug.LogArmorCalcs, Debug.LogMagicEffectCalcs,
                  Debug.LogStaggerCalcs, Debug.LogPerkCalcs, Debug.LogActorCalcs);
@@ -373,6 +427,31 @@ void Settings::Save() {
     writeFloat("Weapon", "CrossbowMult", Weapon.CrossbowMult);
     writeFloat("Weapon", "BowDamageMult", Weapon.BowDamageMult);
 
+    // Weapon Type Multipliers
+    writeFloat("Weapon Types", "Dagger", WeaponTypes.Dagger);
+    writeFloat("Weapon Types", "Sword", WeaponTypes.Sword);
+    writeFloat("Weapon Types", "Greatsword", WeaponTypes.Greatsword);
+    writeFloat("Weapon Types", "WarAxe", WeaponTypes.WarAxe);
+    writeFloat("Weapon Types", "Battleaxe", WeaponTypes.Battleaxe);
+    writeFloat("Weapon Types", "Mace", WeaponTypes.Mace);
+    writeFloat("Weapon Types", "Warhammer", WeaponTypes.Warhammer);
+    writeFloat("Weapon Types", "Bow", WeaponTypes.Bow);
+    writeFloat("Weapon Types", "Crossbow", WeaponTypes.Crossbow);
+    writeFloat("Weapon Types", "Claw", WeaponTypes.Claw);
+    writeFloat("Weapon Types", "Halberd", WeaponTypes.Halberd);
+    writeFloat("Weapon Types", "Katana", WeaponTypes.Katana);
+    writeFloat("Weapon Types", "Pike", WeaponTypes.Pike);
+    writeFloat("Weapon Types", "Spear", WeaponTypes.Spear);
+    writeFloat("Weapon Types", "QtrStaff", WeaponTypes.QtrStaff);
+    writeFloat("Weapon Types", "Rapier", WeaponTypes.Rapier);
+    writeFloat("Weapon Types", "Javelin", WeaponTypes.Javelin);
+    writeFloat("Weapon Types", "Lance", WeaponTypes.Lance);
+    writeFloat("Weapon Types", "LightGreatSword", WeaponTypes.LightGreatSword);
+    writeFloat("Weapon Types", "Claymore", WeaponTypes.Claymore);
+    writeFloat("Weapon Types", "Whip", WeaponTypes.Whip);
+    writeFloat("Weapon Types", "Shield", WeaponTypes.Shield);
+    writeFloat("Weapon Types", "Misc", WeaponTypes.Misc);
+
     // Unarmed
     writeFloat("Unarmed", "ArmorContribution", Unarmed.ArmorContribution);
     writeFloat("Unarmed", "WeightContribution", Unarmed.WeightContribution);
@@ -384,6 +463,9 @@ void Settings::Save() {
     // Creature
     writeFloat("Creature", "DamageMultiplier", Creature.DamageMultiplier);
     writeFloat("Creature", "ScalingCurve", Creature.ScalingCurve);
+    writeFloat("Creature", "StaggerDamageMassThreshold", Creature.StaggerDamageMassThreshold);
+    writeFloat("Creature", "StaggerDamagePerMass", Creature.StaggerDamagePerMass);
+    writeFloat("Creature", "StaggerDamageCap", Creature.StaggerDamageCap);
 
     // Blocking
     writeFloat("Blocking", "BashMult", Blocking.BashMult);
@@ -436,6 +518,24 @@ void Settings::Save() {
         ini.SetValue("TrueHUD", "SpecialBarDepletedColor", buffer);
     }
 
+    {
+        char buffer[32]{};
+        std::snprintf(buffer, sizeof(buffer), "%06X", TrueHUD.PoiseBreakNormalColor);
+        ini.SetValue("TrueHUD", "PoiseBreakNormalColor", buffer);
+    }
+
+    {
+        char buffer[32]{};
+        std::snprintf(buffer, sizeof(buffer), "%06X", TrueHUD.PoiseBreakLargeColor);
+        ini.SetValue("TrueHUD", "PoiseBreakLargeColor", buffer);
+    }
+
+    {
+        char buffer[32]{};
+        std::snprintf(buffer, sizeof(buffer), "%06X", TrueHUD.PoiseBreakMassiveColor);
+        ini.SetValue("TrueHUD", "PoiseBreakMassiveColor", buffer);
+    }
+
     // Debug
     writeBool("Debug", "LogWeaponCalcs", Debug.LogWeaponCalcs);
     writeBool("Debug", "LogUnarmedCalcs", Debug.LogUnarmedCalcs);
@@ -458,6 +558,7 @@ void Settings::ResetToDefaults() {
     Health = {};
     Armor = {};
     Weapon = {};
+    WeaponTypes = {};
     Unarmed = {};
     Creature = {};
     Blocking = {};
