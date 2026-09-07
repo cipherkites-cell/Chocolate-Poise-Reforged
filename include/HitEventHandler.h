@@ -1,5 +1,4 @@
 #include <memory>
-#include <unordered_map>
 
 #include "Settings.h"
 
@@ -49,7 +48,7 @@ public:
             (instance->_maxArmorGauntlets ? instance->_maxArmorGauntlets->GetArmorRating() : 0.0f) +
             (instance->_maxArmorShield ? instance->_maxArmorShield->GetArmorRating() : 0.0f);
 
-        // Weapon Cache Logging
+        // Weapon Reference Logging
         if (instance->_minWeapon) {
             logger::info("[Weapon Cache Min] Name={} Damage={} Weight={}", instance->_minWeapon->GetName(),
                          instance->_minWeapon->GetAttackDamage(), instance->_minWeapon->GetWeight());
@@ -64,7 +63,7 @@ public:
             logger::error("[Weapon Cache Max] NULL");
         }
 
-        // Gauntlet Cache Logging
+        // Gauntlet Reference Logging
         if (instance->_minGauntlet) {
             logger::info("[Gauntlet Cache Min] Name={} ArmorRating={} Weight={}", instance->_minGauntlet->GetName(),
                          instance->_minGauntlet->GetArmorRating(), instance->_minGauntlet->GetWeight());
@@ -78,7 +77,7 @@ public:
         } else {
             logger::error("[Gauntlet Cache Max] NULL");
         }
-        // Shield Cache Logging
+        // Shield Reference Logging
         if (instance->_minShield) {
             logger::info("[Shield Cache Min] Name={} ArmorRating={} Weight={}", instance->_minShield->GetName(),
                          instance->_minShield->GetArmorRating(), instance->_minShield->GetWeight());
@@ -93,7 +92,7 @@ public:
             logger::error("[Shield Cache Max] NULL");
         }
 
-        // Armor Cache Logging
+        // Armor Reference Logging
         auto logArmor = [](const char* slot, RE::TESObjectARMO* armor) {
             if (armor) {
                 logger::info("[Armor Cache] Slot={} Name={} ArmorRating={} Weight={}", slot, armor->GetName(),
@@ -112,30 +111,6 @@ public:
         logger::info("[Equipment Reference] MaxArmorRating={} ReferenceMultiplier={} EffectiveReference={}",
                      instance->_maxArmorRating, Settings::GetSingleton()->Global.EquipmentReferenceMultiplier,
                      instance->_maxArmorRating * Settings::GetSingleton()->Global.EquipmentReferenceMultiplier);
-
-        // ==========================
-        // Weapon Multiplier Cache
-        // ==========================
-
-        _weaponMultiplierCache.clear();
-
-        auto settings = Settings::GetSingleton();
-
-        auto& multipliers = settings->JSONSettings["Weapons"]["Multipliers"];
-
-        if (multipliers.is_object()) {
-            for (auto& [name, value] : multipliers.items()) {
-                float mult = value.get<float>();
-
-                _weaponMultiplierCache.emplace(name, mult);
-
-                logger::info("[Weapon Mult Cache] {} = {}", name, mult);
-            }
-        } else {
-            logger::error("[Weapon Mult Cache] JSON entry Weapons->Multipliers missing!");
-        }
-
-        logger::info("Cached {} weapon multipliers.", _weaponMultiplierCache.size());
     }
 
     float GetWeaponDamage(RE::TESObjectWEAP* a_weapon, bool ignoreWeight = false);
@@ -203,9 +178,6 @@ private:
     RE::TESObjectARMO* _maxArmorShield{nullptr};
 
     float _maxArmorRating{0.0f};
-
-    // Cached JSON weapon multipliers
-    std::unordered_map<std::string, float> _weaponMultiplierCache;
 
     HitEventHandler() noexcept = default;
     HitEventHandler(const HitEventHandler&) = delete;

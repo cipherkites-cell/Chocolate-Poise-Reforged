@@ -196,6 +196,7 @@ namespace {
         ui::Text("Unarmed");
         ui::Separator();
 
+        ui::SliderFloat("Damage Multiplier", &settings->Unarmed.DamageMultiplier, 0.0f, 3.0f, "%.2f");
         ui::SliderFloat("Armor Contribution", &settings->Unarmed.ArmorContribution, 0.0f, 3.0f, "%.2f");
         ui::SliderFloat("Weight Contribution", &settings->Unarmed.WeightContribution, 0.0f, 1.0f, "%.2f");
         ui::SliderFloat("Skill Contribution", &settings->Unarmed.SkillContribution, 0.0f, 2.0f, "%.2f");

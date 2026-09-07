@@ -526,13 +526,7 @@ float HitEventHandler::GetUnarmedDamage(RE::Actor* a_actor) {
     // ==========================
     // Final H2H multiplier
     // ==========================
-    float multiplier = 1.0f;
-
-    auto handToHandMultiplier = _weaponMultiplierCache.find("HandToHandMelee");
-
-    if (handToHandMultiplier != _weaponMultiplierCache.end()) {
-        multiplier = handToHandMultiplier->second;
-    }
+    float multiplier = settings->Unarmed.DamageMultiplier;
 
     poiseDamage *= multiplier;
 
@@ -567,28 +561,10 @@ float HitEventHandler::GetBashDamage(RE::TESObjectARMO* a_bashingItem) {
         return 0.0f;
     }
 
-    float multiplier = 1.0f;
-
-    auto shieldMultiplier = _weaponMultiplierCache.find("Shield");
-
-    if (shieldMultiplier != _weaponMultiplierCache.end()) {
-        multiplier = shieldMultiplier->second;
-    }
-
-    return a_bashingItem->weight * multiplier;
+    return a_bashingItem->weight * Settings::GetSingleton()->WeaponTypes.Shield;
 }
 
-float HitEventHandler::GetMiscDamage() {
-    float multiplier = 1.0f;
-
-    auto miscMultiplier = _weaponMultiplierCache.find("Misc");
-
-    if (miscMultiplier != _weaponMultiplierCache.end()) {
-        multiplier = miscMultiplier->second;
-    }
-
-    return 5.0f * multiplier;
-}
+float HitEventHandler::GetMiscDamage() { return 5.0f * Settings::GetSingleton()->WeaponTypes.Misc; }
 
 float HitEventHandler::GetStaffDamage(RE::Actor* a_actor, RE::TESObjectWEAP* a_staff) {
     if (!a_actor || !a_staff) {

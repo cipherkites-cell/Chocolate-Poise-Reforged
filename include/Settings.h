@@ -3,6 +3,7 @@
 #include <SimpleIni.h>
 
 #include <nlohmann/json.hpp>
+#include <unordered_map>
 
 using json = nlohmann::json;
 namespace RE {
@@ -125,6 +126,9 @@ public:
     // Unarmed Damage
     // ==========================
     struct {
+        // Damage multiplier applied to unarmed attacks
+        float DamageMultiplier{1.0f};
+
         // How much gauntlet armor rating contributes to poise
         float ArmorContribution{1.0f};
 

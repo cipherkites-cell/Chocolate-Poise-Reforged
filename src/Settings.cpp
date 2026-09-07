@@ -157,6 +157,9 @@ void Settings::LoadINI(const wchar_t* a_path) {
     WeaponTypes.Misc = getFloat("Weapon Types", "Misc", WeaponTypes.Misc);
 
     // Unarmed Damage
+    Unarmed.DamageMultiplier = getFloatVal("Unarmed", "DamageMultiplier", "Unarmed Damage Settings",
+                                           "Damage Multiplier", Unarmed.DamageMultiplier);
+
     Unarmed.ArmorContribution = getFloatVal("Unarmed", "ArmorContribution", "Unarmed Damage Settings",
                                             "Armor Contribution", Unarmed.ArmorContribution);
 
@@ -294,11 +297,12 @@ void Settings::LoadINI(const wchar_t* a_path) {
                             "BowDrawSpeedMult={} ArrowDamageMult={} CrossbowMult={}"),
                  Weapon.MeleeMult, Weapon.DamageContribution, Weapon.WeightContribution, Weapon.BowDamageMult,
                  Weapon.BowDrawSpeedMult, Weapon.ArrowDamageMult, Weapon.CrossbowMult);
-    logger::info(FMT_STRING("  [Unarmed] ArmorContribution={} WeightContribution={} "
-                            "SkillContribution={} HeavyGauntletContribution={} "
-                            "LightGauntletContribution={} SkillType={}"),
-                 Unarmed.ArmorContribution, Unarmed.WeightContribution, Unarmed.SkillContribution,
-                 Unarmed.HeavyGauntletContribution, Unarmed.LightGauntletContribution, Unarmed.SkillType);
+    logger::info(FMT_STRING("  [Unarmed] DamageMultiplier={} ArmorContribution={} "
+                            "WeightContribution={} SkillContribution={} "
+                            "HeavyGauntletContribution={} LightGauntletContribution={} SkillType={}"),
+                 Unarmed.DamageMultiplier, Unarmed.ArmorContribution, Unarmed.WeightContribution,
+                 Unarmed.SkillContribution, Unarmed.HeavyGauntletContribution, Unarmed.LightGauntletContribution,
+                 Unarmed.SkillType);
 
     logger::info(FMT_STRING("  [Creature] DamageMultiplier={} ScalingCurve={} "
                             "StaggerDamageMassThreshold={} StaggerDamagePerMass={} StaggerDamageCap={}"),
@@ -453,6 +457,7 @@ void Settings::Save() {
     writeFloat("Weapon Types", "Misc", WeaponTypes.Misc);
 
     // Unarmed
+    writeFloat("Unarmed", "DamageMultiplier", Unarmed.DamageMultiplier);
     writeFloat("Unarmed", "ArmorContribution", Unarmed.ArmorContribution);
     writeFloat("Unarmed", "WeightContribution", Unarmed.WeightContribution);
     writeFloat("Unarmed", "SkillContribution", Unarmed.SkillContribution);
