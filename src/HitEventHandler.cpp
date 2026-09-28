@@ -100,7 +100,7 @@ float HitEventHandler::GetWeaponDamage(RE::TESObjectWEAP* a_weapon, bool ignoreW
     // 3. Prevent division by zero
     float damageRange = maxDamage - minDamage;
     if (damageRange <= 0.0f) {
-        return 25.0f;
+        return settings->Global.MinPoise;
     }
     // 4. Apply the rescaled damage curve
     float normalizedDamage = std::clamp((currentDamage - minDamage) / damageRange, 0.0f, 1.0f);
@@ -127,9 +127,8 @@ float HitEventHandler::GetWeaponDamage(RE::TESObjectWEAP* a_weapon, bool ignoreW
     float basePoiseFactor = std::clamp(r2 * weightMultiplier, 0.0f, 1.0f);
 
     // 6. Map the final curve output to the target poise range
-    float minPoise = 25.0f;
-    float maxPoise = 100.0f;
-
+    float minPoise = settings->Global.MinPoise;
+    float maxPoise = settings->Global.MaxPoise;
     // Assuming r2 naturally spans from 0.0 to a theoretical ceiling,
     // we can lerp or scale it directly across your target poise bounds:
     float finalValue = std::lerp(minPoise, maxPoise, basePoiseFactor);
@@ -311,7 +310,7 @@ float HitEventHandler::GetShieldDamage(RE::Actor* a_actor) {
     // Shield impact range
     // Hide -> Daedric
 
-    float poiseDamage = std::lerp(25.0f, 100.0f, baseFactor);
+    float poiseDamage = std::lerp(settings->Global.MinPoise, settings->Global.MaxPoise, baseFactor);
 
     // ==========================
     // Block Skill Scaling
@@ -364,15 +363,14 @@ float HitEventHandler::GetUnarmedDamage(RE::Actor* a_actor) {
 
     float damageRange = maxDamage - minDamage;
     if (damageRange <= 0.0f) {
-        return 25.0f;
+        return settings->Global.MinPoise;
     }
-
     float normalizedDamage = std::clamp((unarmedDamage - minDamage) / damageRange, 0.0f, 1.0f);
 
     float r1 = normalizedDamage * settings->Global.WeaponScalingCurve;
     float r2 = r1 / (1.0f + r1);
 
-    float poiseDamage = std::lerp(25.0f, 100.0f, r2);
+    float poiseDamage = std::lerp(settings->Global.MinPoise, settings->Global.MaxPoise, r2);
 
     // ==========================
     // Gauntlet Armor Scaling
@@ -641,10 +639,13 @@ float HitEventHandler::GetStaffDamage(RE::Actor* a_actor, RE::TESObjectWEAP* a_s
         // Magic scaling
         // ====================================================
 
-        if (poiseDamage > 25.0f) {
-            const float excess = poiseDamage - 25.0f;
+        const float poiseRange = settings->Global.MaxPoise - settings->Global.MinPoise;
 
-            poiseDamage = 25.0f + (excess / (1.0f + (excess / 100.0f)));
+        if (poiseDamage > settings->Global.MinPoise && poiseRange > 0.0f) {
+            const float excess = poiseDamage - settings->Global.MinPoise;
+            poiseDamage = settings->Global.MinPoise + (excess / (1.0f + (excess / poiseRange)));
+
+            poiseDamage = std::min(poiseDamage, settings->Global.MaxPoise);
         }
 
         totalDamage += poiseDamage;
@@ -1012,7 +1013,7 @@ float HitEventHandler::RecalculateStagger(RE::Actor* target, RE::Actor* aggresso
         }
 
         // Clamp raw unarmed damage before weight scaling
-        unarmedDamage = std::clamp(unarmedDamage, 20.0f, 50.0f);
+        unarmedDamage = std::clamp(unarmedDamage, settings->Global.MinPoise, settings->Global.MaxPoise);
 
         // Find attack-specific damage multiplier from ATKD
         if (hitData->attackData) {
@@ -1047,7 +1048,7 @@ float HitEventHandler::RecalculateStagger(RE::Actor* target, RE::Actor* aggresso
         baseStagger = unarmedDamage * creatureMultiplier;
 
         // Clamp weighted base stagger before attack multiplier
-        baseStagger = std::clamp(baseStagger, 20.0f, 80.0f);
+        baseStagger = std::clamp(baseStagger, settings->Global.MinPoise, settings->Global.MaxPoise);
 
         // Apply attack-specific multiplier AFTER the clamp
         baseStagger *= attackMult;
@@ -1287,10 +1288,9 @@ float HitEventHandler::GetHandDamage(RE::Actor* a_actor, bool a_leftHand) {
             // Magic scaling
             // ====================================================
 
-            if (poiseDamage > 25.0f) {
-                const float excess = poiseDamage - 25.0f;
-
-                poiseDamage = 25.0f + (excess / (1.0f + (excess / 100.0f)));
+            if (poiseDamage > settings->Global.MinPoise) {
+                const float excess = poiseDamage - settings->Global.MinPoise;
+                poiseDamage = settings->Global.MinPoise + (excess / (1.0f + (excess / settings->Global.MaxPoise)));
             }
 
             totalDamage += poiseDamage;

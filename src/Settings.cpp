@@ -240,8 +240,13 @@ void Settings::LoadINI(const wchar_t* a_path) {
     Global.EquipmentReferenceMultiplier =
         getFloatVal("Global", "EquipmentReferenceMultiplier", "General Damage Settings",
                     "Equipment Reference Multiplier", Global.EquipmentReferenceMultiplier);
+
     Global.LevelDifferenceMult = getFloatVal("Global", "LevelDifferenceMult", "General Damage Settings",
                                              "Level Difference Mult", Global.LevelDifferenceMult);
+    // min / max poise damage
+    Global.MinPoise = getFloatVal("Global", "MinPoise", "General Damage Settings", "Minimum Poise", Global.MinPoise);
+
+    Global.MaxPoise = getFloatVal("Global", "MaxPoise", "General Damage Settings", "Maximum Poise", Global.MaxPoise);
 
     // Impact Thresholds
     Impact.Normal = getFloatVal("Impact Thresholds", "Normal", "Impact Thresholds", "Normal Impact", Impact.Normal);
@@ -323,16 +328,22 @@ void Settings::LoadINI(const wchar_t* a_path) {
     logger::info(FMT_STRING("  [Magic] DamageMult={}"), Magic.DamageMult);
 
     logger::info(FMT_STRING("  [Global] ToPCMult={} ToNPCMult={} DifficultyScaling={} WeaponScalingCurve={} "
-                            "ArmorScalingCurve={} EquipmentReferenceMultiplier={} LevelDifferenceMult={}"),
+                            "ArmorScalingCurve={} EquipmentReferenceMultiplier={} LevelDifferenceMult={} "
+                            "MinPoise={} MaxPoise={}"),
                  Global.ToPCMult, Global.ToNPCMult, Global.DifficultyScaling, Global.WeaponScalingCurve,
-                 Global.ArmorScalingCurve, Global.EquipmentReferenceMultiplier, Global.LevelDifferenceMult);
+                 Global.ArmorScalingCurve, Global.EquipmentReferenceMultiplier, Global.LevelDifferenceMult,
+                 Global.MinPoise, Global.MaxPoise);
+
     logger::info(FMT_STRING("  [Impact] Normal={} Large={} Massive={}"), Impact.Normal, Impact.Large, Impact.Massive);
+
     logger::info(FMT_STRING("  [TrueHUD] SpecialBar={} (IgnoreValhalla={})"), TrueHUD.SpecialBar,
                  TrueHUD.IgnoreValhallaCombat);
+
     logger::info(FMT_STRING("  [TrueHUD Colors] Normal=0x{:X} Depleted=0x{:X} PoiseBreakNormal=0x{:X} "
                             "PoiseBreakLarge=0x{:X} PoiseBreakMassive=0x{:X}"),
                  TrueHUD.SpecialBarNormalColor, TrueHUD.SpecialBarDepletedColor, TrueHUD.PoiseBreakNormalColor,
                  TrueHUD.PoiseBreakLargeColor, TrueHUD.PoiseBreakMassiveColor);
+
     logger::info(FMT_STRING("  [Debug] Weapon={} Unarmed={} Armor={} MagicEffects={} Stagger={} Perks={} Actors={}"),
                  Debug.LogWeaponCalcs, Debug.LogUnarmedCalcs, Debug.LogArmorCalcs, Debug.LogMagicEffectCalcs,
                  Debug.LogStaggerCalcs, Debug.LogPerkCalcs, Debug.LogActorCalcs);
@@ -499,6 +510,8 @@ void Settings::Save() {
     writeFloat("Global", "ArmorScalingCurve", Global.ArmorScalingCurve);
     writeFloat("Global", "EquipmentReferenceMultiplier", Global.EquipmentReferenceMultiplier);
     writeFloat("Global", "LevelDifferenceMult", Global.LevelDifferenceMult);
+    writeFloat("Global", "MinPoise", Global.MinPoise);
+    writeFloat("Global", "MaxPoise", Global.MaxPoise);
 
     // Impact
     writeFloat("Impact Thresholds", "Normal", Impact.Normal);

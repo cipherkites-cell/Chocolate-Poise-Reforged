@@ -227,6 +227,10 @@ public:
 
         float LevelDifferenceMult{0.01f};
 
+        float MinPoise{25.0f};
+
+        float MaxPoise{80.0f};
+
     } Global;
 
     // ==========================

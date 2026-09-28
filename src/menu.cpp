@@ -355,6 +355,23 @@ namespace {
 
         ui::SliderFloat("Level Difference Multiplier", &settings->Global.LevelDifferenceMult, 0.0f, 0.1f, "%.3f");
 
+        ui::Separator();
+
+        ui::Text("Minimum and Maximum Poise Damage");
+        ui::SliderFloat("Minimum Poise Damage", &settings->Global.MinPoise, 1.0f, settings->Global.MaxPoise, "%.0f");
+        ui::SliderFloat("Maximum Poise Damage", &settings->Global.MaxPoise, settings->Global.MinPoise, 200.0f, "%.0f");
+
+        settings->Global.MinPoise = std::round(settings->Global.MinPoise);
+        settings->Global.MaxPoise = std::round(settings->Global.MaxPoise);
+
+        if (settings->Global.MinPoise > settings->Global.MaxPoise) {
+            settings->Global.MinPoise = settings->Global.MaxPoise;
+        }
+
+        if (settings->Global.MaxPoise < settings->Global.MinPoise) {
+            settings->Global.MaxPoise = settings->Global.MinPoise;
+        }
+
         SaveReset();
     }
 

@@ -6,6 +6,7 @@
 #include "Menu.h"
 #include "PoiseAV.h"
 #include "PoiseAVHUD.h"
+#include "SKSE/SKSE.h"
 #include "Serialization.h"
 #include "Settings.h"
 
@@ -63,16 +64,17 @@ void OnSKSEInit() {
     serialization->SetLoadCallback(Serialization::LoadCallback);
     serialization->SetRevertCallback(Serialization::RevertCallback);
 
+    SKSE::AllocTrampoline(256);
     Hooks::Install();
     Events::Register();
 }
 
-extern "C" [[maybe_unused]] __declspec(dllexport) bool SKSEAPI SKSEPlugin_Load(const SKSE::LoadInterface* skse) {
+SKSEPluginLoad(const SKSE::LoadInterface* skse) {
     SKSE::Init(skse);
     Menu::Install();
     OnSKSEInit();
 
     logger::info("Chocolate Poise Reforged loaded");
 
-      return true;
+    return true;
 }
