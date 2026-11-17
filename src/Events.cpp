@@ -79,3 +79,33 @@ RE::BSEventNotifyControl waitEventHandler::ProcessEvent(const RE::TESWaitStopEve
     avManager->Revert();
     return RE::BSEventNotifyControl::kContinue;
 }
+
+void staggerAnimationEventHandler::Register(RE::Actor* actor) {
+    if (!actor) {
+        return;
+    }
+
+    static staggerAnimationEventHandler singleton;
+    actor->AddAnimationGraphEventSink(&singleton);
+}
+
+RE::BSEventNotifyControl staggerAnimationEventHandler::ProcessEvent(const RE::BSAnimationGraphEvent* event,
+                                                                    RE::BSTEventSource<RE::BSAnimationGraphEvent>*) {
+    if (!event || !event->holder) {
+        return RE::BSEventNotifyControl::kContinue;
+    }
+
+    auto* actor = event->holder->As<RE::Actor>();
+
+    if (!actor) {
+        return RE::BSEventNotifyControl::kContinue;
+    }
+
+    const auto tag = event->tag;
+
+    if (tag == "staggerStop") {
+        actor->SetGraphVariableInt("StaggerDirectionFHB", 0);
+    }
+
+    return RE::BSEventNotifyControl::kContinue;
+}

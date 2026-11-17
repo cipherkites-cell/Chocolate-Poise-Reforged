@@ -363,7 +363,7 @@ float PoiseAV::ApplyLevelDifferenceScaling(RE::Actor* a_target, RE::Actor* a_agg
     return a_poiseDamage;
 }
 
-float PoiseAV::CheckImpact(RE::Actor* a_target, float a_poiseDamage, AVManager* avManager) {
+float PoiseAV::CheckImpact(RE::Actor* a_target, RE::Actor* a_aggressor, float a_poiseDamage, AVManager* avManager) {
     if (!a_target || !avManager || a_poiseDamage <= 0.0f) {
         return 0.0f;
     }
@@ -380,9 +380,11 @@ float PoiseAV::CheckImpact(RE::Actor* a_target, float a_poiseDamage, AVManager* 
 
         if (a_poiseDamage >= massiveThreshold) {
             breakColor = settings->TrueHUD.PoiseBreakMassiveColor;
+            SetDirectionalStagger(a_aggressor, a_target);
             Cast_Spell(a_target, "BHR_Seismic_Impact", 0.0f);
         } else if (a_poiseDamage >= largeThreshold) {
             breakColor = settings->TrueHUD.PoiseBreakLargeColor;
+            SetDirectionalStagger(a_aggressor, a_target);
             Cast_Spell(a_target, "BHR_Powerful_Impact", 0.0f);
         } else if (a_poiseDamage >= normalThreshold) {
             breakColor = settings->TrueHUD.PoiseBreakNormalColor;
@@ -414,9 +416,11 @@ float PoiseAV::CheckImpact(RE::Actor* a_target, float a_poiseDamage, AVManager* 
 
     if (poiseDamagePercent >= settings->Impact.Massive) {
         breakColor = settings->TrueHUD.PoiseBreakMassiveColor;
+        SetDirectionalStagger(a_aggressor, a_target);
         Cast_Spell(a_target, "BHR_Seismic_Impact", 0.0f);
     } else if (poiseDamagePercent >= settings->Impact.Large) {
         breakColor = settings->TrueHUD.PoiseBreakLargeColor;
+        SetDirectionalStagger(a_aggressor, a_target);
         Cast_Spell(a_target, "BHR_Powerful_Impact", 0.0f);
     } else if (poiseDamagePercent >= settings->Impact.Normal) {
         breakColor = settings->TrueHUD.PoiseBreakNormalColor;
@@ -426,6 +430,24 @@ float PoiseAV::CheckImpact(RE::Actor* a_target, float a_poiseDamage, AVManager* 
     poiseBreakColors[a_target->GetFormID()] = breakColor;
 
     return poiseDamagePercent;
+}
+
+void PoiseAV::SetDirectionalStagger(RE::Actor* attacker, RE::Actor* target) {
+    if (!target) {
+        return;
+    }
+
+    std::int32_t attackDirection = 0;
+
+    if (attacker) {
+        attacker->GetGraphVariableInt("AttackDirectionFHB", attackDirection);
+    }
+
+    if (attackDirection < 1 || attackDirection > 3) {
+        attackDirection = 0;
+    }
+
+    target->SetGraphVariableInt("StaggerDirectionFHB", attackDirection);
 }
 
 void PoiseAV::HandlePoiseBreak(RE::Actor* a_target, RE::Actor* a_aggressor, float a_impactPercent) {
@@ -614,7 +636,7 @@ void PoiseAV::DamageAndCheckPoise(RE::Actor* a_target, RE::Actor* a_aggressor, f
 
     // Apply final calculated poise damage.
     a_poiseDamage = std::max(a_poiseDamage, 0.0f);
-    poiseDamagePercent = CheckImpact(a_target, a_poiseDamage, avManager);
+    poiseDamagePercent = CheckImpact(a_target, a_aggressor, a_poiseDamage, avManager);
 
     if (settings->Debug.LogStaggerCalcs && a_poiseDamage > 1.0f) {
         logger::info(FMT_STRING("[Poise Damage Stages] {}\n"

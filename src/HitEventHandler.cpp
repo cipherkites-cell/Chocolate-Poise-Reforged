@@ -694,32 +694,32 @@ bool HitEventHandler::IsCreature(RE::Actor* actor) {
 float HitEventHandler::ApplyAttackMultiplier(RE::HitData* hitData, float stagger) {
     auto settings = Settings::GetSingleton();
 
-    auto attackData = hitData->attackData ? hitData->attackData.get() : nullptr;
-
-    if (!attackData) {
+    if (!hitData || !hitData->attackData) {
         return stagger;
     }
 
-    float staggerOffset = attackData->data.staggerOffset;
+    const float staggerOffset = hitData->attackData->data.staggerOffset;
+    const bool isPowerAttack = hitData->flags.any(RE::HitData::Flag::kPowerAttack);
 
-    float attackMult = 1.0f;
+    // Original Chocolate Poise stagger scaling.
+    const float staggerMult = 1.0f + staggerOffset;
 
-    if (staggerOffset == 1.0f) {
-        // Power attacks
-        attackMult = settings->Attack.PowerAttackMult;
-    } else {
-        // Normal attacks
-        attackMult = settings->Attack.NormalAttackMult;
-    }
+    // Apply configurable attack multiplier on top.
+    const float attackMult = isPowerAttack ? settings->Attack.PowerAttackMult : settings->Attack.NormalAttackMult;
 
-    float result = stagger * attackMult;
+    const float totalMult = staggerMult * attackMult;
+    const float result = stagger * totalMult;
 
     if (settings->Debug.LogStaggerCalcs) {
         logger::info(FMT_STRING("[Attack Poise] {}\n"
                                 "  Starting Poise: {:.2f}\n"
-                                "  Attack Multiplier: {:.2f}x\n"
+                                "  Stagger Offset: {:.2f}\n"
+                                "  Original Stagger Multiplier: {:.2f}x\n"
+                                "  Configured Attack Multiplier: {:.2f}x\n"
+                                "  Total Multiplier: {:.2f}x\n"
                                 "  Poise After Attack Bonus: {:.2f}"),
-                     staggerOffset == 1.0f ? "Power Attack" : "Normal Attack", stagger, attackMult, result);
+                     isPowerAttack ? "Power Attack" : "Normal Attack", stagger, staggerOffset, staggerMult, attackMult,
+                     totalMult, result);
     }
 
     return result;

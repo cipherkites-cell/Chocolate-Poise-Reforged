@@ -28,13 +28,14 @@ public:
     float ApplyAttackOfOpportunityMult(RE::Actor* a_target, float a_poiseDamage);
     float ApplyDifficultyScaling(RE::Actor* a_target, RE::Actor* a_aggressor, float a_poiseDamage);
     float ApplyLevelDifferenceScaling(RE::Actor* a_target, RE::Actor* a_aggressor, float a_poiseDamage);
-    float CheckImpact(RE::Actor* a_target, float a_poiseDamage, AVManager* avManager);
+    float CheckImpact(RE::Actor* a_target, RE::Actor* a_aggressor, float a_poiseDamage, AVManager* avManager);
     void HandlePoiseBreak(RE::Actor* a_target, RE::Actor* a_aggressor, float a_impactPercent);
     void DamageAndCheckPoise(RE::Actor* a_target, RE::Actor* a_aggressor, float a_poiseDamage,
                              RE::HitData* a_hitData = nullptr);
     void Update(RE::Actor* a_actor, float a_delta);
     void GarbageCollection();
     void ApplyCreatureStaggerDamage(RE::Actor* a_target);
+    void SetDirectionalStagger(RE::Actor* attacker, RE::Actor* target);
 
     void Cast_Spell(RE::Actor* a_actor, std::string a_spell, float a_mag) {
         if (const auto e_spell = RE::TESForm::LookupByEditorID<RE::MagicItem>(a_spell); e_spell) {

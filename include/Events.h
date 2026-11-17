@@ -1,27 +1,34 @@
 #pragma once
 
-namespace Events
-{
-	void Register();
+namespace Events {
+    void Register();
 }
 
-class cellLoadEventHandler : public RE::BSTEventSink<RE::TESCellFullyLoadedEvent>
-{
+class cellLoadEventHandler : public RE::BSTEventSink<RE::TESCellFullyLoadedEvent> {
 public:
-	virtual RE::BSEventNotifyControl ProcessEvent(const RE::TESCellFullyLoadedEvent* a_event, RE::BSTEventSource<RE::TESCellFullyLoadedEvent>* a_eventSource);
-	static bool Register();
+    virtual RE::BSEventNotifyControl ProcessEvent(const RE::TESCellFullyLoadedEvent* a_event,
+                                                  RE::BSTEventSource<RE::TESCellFullyLoadedEvent>* a_eventSource);
+    static bool Register();
 };
 
-class fastTravelEventHandler : public RE::BSTEventSink<RE::TESFastTravelEndEvent>
-{
+class fastTravelEventHandler : public RE::BSTEventSink<RE::TESFastTravelEndEvent> {
 public:
-	virtual RE::BSEventNotifyControl ProcessEvent(const RE::TESFastTravelEndEvent* a_event, RE::BSTEventSource<RE::TESFastTravelEndEvent>* a_eventSource);
-	static bool Register();
+    virtual RE::BSEventNotifyControl ProcessEvent(const RE::TESFastTravelEndEvent* a_event,
+                                                  RE::BSTEventSource<RE::TESFastTravelEndEvent>* a_eventSource);
+    static bool Register();
 };
 
-class waitEventHandler : public RE::BSTEventSink<RE::TESWaitStopEvent>
-{
+class waitEventHandler : public RE::BSTEventSink<RE::TESWaitStopEvent> {
 public:
-	virtual RE::BSEventNotifyControl ProcessEvent(const RE::TESWaitStopEvent* a_event, RE::BSTEventSource<RE::TESWaitStopEvent>* a_eventSource);
-	static bool Register();
+    virtual RE::BSEventNotifyControl ProcessEvent(const RE::TESWaitStopEvent* a_event,
+                                                  RE::BSTEventSource<RE::TESWaitStopEvent>* a_eventSource);
+    static bool Register();
+};
+
+class staggerAnimationEventHandler : public RE::BSTEventSink<RE::BSAnimationGraphEvent> {
+public:
+    static void Register(RE::Actor* actor);
+
+    RE::BSEventNotifyControl ProcessEvent(const RE::BSAnimationGraphEvent* event,
+                                          RE::BSTEventSource<RE::BSAnimationGraphEvent>* source) override;
 };
