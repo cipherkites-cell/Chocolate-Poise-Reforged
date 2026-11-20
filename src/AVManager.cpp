@@ -2,6 +2,12 @@
 
 #include "Serialization.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <mutex>
+#include <shared_mutex>
+
 bool AVManager::SerializeSave(SKSE::SerializationInterface* a_intfc) {
     if (!Serialization::Save(a_intfc, this->avStorage)) {
         logger::error("Failed to write actor values");
@@ -21,26 +27,56 @@ bool AVManager::SerializeSave(SKSE::SerializationInterface* a_intfc, uint32_t a_
 }
 
 bool AVManager::DeserializeLoad(SKSE::SerializationInterface* a_intfc) {
-    if (!Serialization::Load(a_intfc, this->avStorage)) {
+    // Load into temporary storage so malformed saved data never enters avStorage.
+    // The serialization callback already holds mtx while calling this function.
+    json loaded = json::object();
+    if (!Serialization::Load(a_intfc, loaded)) {
         logger::info("Failed to load actor values!");
         return false;
     }
+
+    for (const auto& [formID, actorValues] : loaded.items()) {
+        if (!actorValues.is_object()) {
+            logger::warn("Skipping malformed saved actor values for FormID {}", formID);
+            continue;
+        }
+
+        for (const auto& [avName, values] : actorValues.items()) {
+            const bool valid = values.is_array() && values.size() == 3 &&
+                std::all_of(values.begin(), values.end(), [](const json& component) {
+                    if (!component.is_number()) {
+                        return false;
+                    }
+                    const double value = component.get<double>();
+                    return std::isfinite(value) &&
+                        std::abs(value) <= static_cast<double>(std::numeric_limits<float>::max());
+                });
+
+            if (!valid) {
+                logger::warn("Skipping malformed saved actor value '{}' for FormID {}", avName, formID);
+                continue;
+            }
+
+            // Merge valid entries exactly as the previous loader did, preserving
+            // any actor values that were already initialized in this session.
+            avStorage[formID][avName] = values;
+        }
+    }
+
     return true;
 }
 
 void AVManager::Revert() {
-    auto avManager = AVManager::GetSingleton();
-    avManager->mtx.lock();
+    std::lock_guard<std::shared_mutex> lock(mtx);
     avStorage.clear();
-    avManager->mtx.unlock();
 }
 
 auto AVManager::ProcessEvent(const RE::TESFormDeleteEvent* a_event, RE::BSTEventSource<RE::TESFormDeleteEvent>*)
     -> RE::BSEventNotifyControl {
-    std::string formID = std::to_string(a_event->formID);
-    mtx.lock();
-    avStorage.erase(formID);
-    mtx.unlock();
+    if (a_event) {
+        std::lock_guard<std::shared_mutex> lock(mtx);
+        avStorage.erase(std::to_string(a_event->formID));
+    }
     return RE::BSEventNotifyControl::kContinue;
 }
 
@@ -53,6 +89,10 @@ bool AVManager::RegisterActorValue(std::string avName, AVInterface* avInterface)
 }
 
 float AVManager::GetBaseActorValue(std::string a_actorValue, RE::Actor* a_actor) {
+    if (!a_actor) {
+        return 0.0f;
+    }
+
     std::string formID = std::to_string(a_actor->formID);
     if (avStorage[formID][a_actorValue] == nullptr) avStorage[formID][a_actorValue] = {0.0f, 0.f, 0.0f};
     auto avInterface = registeredInterfaces.at(a_actorValue);
@@ -61,6 +101,10 @@ float AVManager::GetBaseActorValue(std::string a_actorValue, RE::Actor* a_actor)
 }
 
 float AVManager::GetActorValueMax(std::string a_actorValue, RE::Actor* a_actor) {
+    if (!a_actor) {
+        return 0.0f;
+    }
+
     std::string formID = std::to_string(a_actor->formID);
     if (avStorage[formID][a_actorValue] == nullptr) avStorage[formID][a_actorValue] = {0.0f, 0.f, 0.0f};
     auto avInterface = registeredInterfaces.at(a_actorValue);
@@ -92,6 +136,10 @@ void AVManager::DamageActorValue(std::string a_actorValue, RE::Actor* a_actor, f
 }
 
 float AVManager::GetActorValue(std::string a_actorValue, RE::Actor* a_actor) {
+    if (!a_actor) {
+        return 0.0f;
+    }
+
     std::string formID = std::to_string(a_actor->formID);
     if (avStorage[formID][a_actorValue] == nullptr) avStorage[formID][a_actorValue] = {0.0f, 0.f, 0.0f};
     auto avInterface = registeredInterfaces.at(a_actorValue);
@@ -103,6 +151,10 @@ float AVManager::GetActorValue(std::string a_actorValue, RE::Actor* a_actor) {
 }
 
 float AVManager::GetActorValuePercentage(std::string a_actorValue, RE::Actor* a_actor) {
+    if (!a_actor) {
+        return 0.0f;
+    }
+
     const float max = GetActorValueMax(a_actorValue, a_actor);
 
     if (max <= 0.0f) {

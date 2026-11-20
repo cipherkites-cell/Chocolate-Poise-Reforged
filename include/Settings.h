@@ -207,6 +207,14 @@ public:
 
         float DamageMult{1.0f};
 
+        // Additional multiplier for an individual magic damage delta below 5.
+        float SmallHitDamageMult{0.25f};
+
+        // Temporary A/B switch: skip our custom resistance estimate and use
+        // the magnitude received from the engine hook as already resolved.
+        // Off until its stage in the native pipeline is verified in-game.
+        bool UseNativeDamage{false};
+
     } Magic;
 
     // ==========================

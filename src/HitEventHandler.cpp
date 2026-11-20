@@ -1,6 +1,9 @@
 #include "HitEventHandler.h"
 
 #include <algorithm>
+#include <cmath>
+#include <optional>
+#include <string>
 
 #include "ActiveEffectHandler.h"
 #include "Integrations.h"
@@ -9,6 +12,82 @@
 #undef min
 #undef max
 #include <limits>
+
+namespace {
+    // Damage preview only. Healing/recovery is handled by ActiveEffectHandler.
+    // Read-only lookups must not create keys in JSONSettings.
+    std::optional<float> FindMagicPreviewDamageMultiplier(const std::string& avName) {
+        const auto& config = Settings::GetSingleton()->JSONSettings;
+        if (!config.is_object()) return std::nullopt;
+
+        const auto magic = config.find("Magic Effects");
+        if (magic == config.end() || !magic->is_object()) return std::nullopt;
+
+        const auto actorValues = magic->find("Actor Values");
+        if (actorValues == magic->end() || !actorValues->is_object()) return std::nullopt;
+
+        const auto damage = actorValues->find("Damage");
+        if (damage == actorValues->end() || !damage->is_object()) return std::nullopt;
+
+        const auto value = damage->find(avName);
+        if (value == damage->end() || !value->is_number()) return std::nullopt;
+
+        const float multiplier = value->get<float>();
+        return std::isfinite(multiplier) ? std::optional<float>{ multiplier } : std::nullopt;
+    }
+
+    // Match the diminishing-returns formula used for actual magic hits
+    // in ActiveEffectHandler::ProcessValueModifier().
+    float ScaleMagicPreviewPoiseDamage(float poiseDamage) {
+        if (poiseDamage > 25.0f) {
+            const float excess = poiseDamage - 25.0f;
+            poiseDamage = 25.0f + (excess / (1.0f + (excess / 100.0f)));
+        }
+        return poiseDamage;
+    }
+
+    // Used by both projectile-hit calculations and the character-sheet preview.
+    // Only the weapon/ammo source differs; the poise formula remains identical.
+    struct ProjectilePoiseTerms {
+        float weaponFactor = 1.0f;
+        float drawFactor = 1.0f;
+        float arrowDamage = 0.0f;
+        float bowBonus = 0.0f;
+        float stagger = 0.0f;
+    };
+
+    ProjectilePoiseTerms CalculateProjectilePoiseTerms(
+        RE::Actor* aggressor, RE::TESObjectWEAP* weapon, RE::TESAmmo* ammo, float weaponDamage)
+    {
+        const auto* settings = Settings::GetSingleton();
+        ProjectilePoiseTerms terms;
+
+        if (weapon->weaponData.animationType == RE::WEAPON_TYPE::kCrossbow) {
+            terms.weaponFactor = settings->Weapon.CrossbowMult;
+        } else {
+            terms.weaponFactor = settings->Weapon.BowDamageMult;
+
+            const float bowSpeed = weapon->GetSpeed();
+            if (bowSpeed > 0.0f) {
+                terms.drawFactor = 1.0f + ((1.0f / bowSpeed) - 1.0f) * settings->Weapon.BowDrawSpeedMult;
+            }
+        }
+
+        if (ammo) {
+            terms.arrowDamage = ammo->GetRuntimeData().data.damage;
+        }
+
+        terms.stagger = (weaponDamage * terms.drawFactor * terms.weaponFactor) +
+                        (terms.arrowDamage * settings->Weapon.ArrowDamageMult);
+
+        if (aggressor && aggressor->AsActorValueOwner()) {
+            terms.bowBonus = aggressor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kBowStaggerBonus);
+        }
+
+        terms.stagger *= 1.0f + terms.bowBonus;
+        return terms;
+    }
+}
 
 float HitEventHandler::GetWeaponDamage(RE::TESObjectWEAP* a_weapon, bool ignoreWeight) {
     if (!a_weapon || !_minWeapon || !_maxWeapon) {
@@ -100,7 +179,7 @@ float HitEventHandler::GetWeaponDamage(RE::TESObjectWEAP* a_weapon, bool ignoreW
     // 3. Prevent division by zero
     float damageRange = maxDamage - minDamage;
     if (damageRange <= 0.0f) {
-        return settings->Global.MinPoise;
+        return std::clamp(settings->Global.MinPoise * weaponMult, 0.0f, 200.0f);
     }
     // 4. Apply the rescaled damage curve
     float normalizedDamage = std::clamp((currentDamage - minDamage) / damageRange, 0.0f, 1.0f);
@@ -177,39 +256,8 @@ float HitEventHandler::CalculateProjectileStagger(RE::Actor* aggressor, RE::Proj
 
     float weaponDamage = GetWeaponDamage(data.weaponSource);
 
-    float weaponFactor = 1.0f;
-
-    float drawFactor = 1.0f;
-
-    if (isCrossbow) {
-        weaponFactor = settings->Weapon.CrossbowMult;
-    } else {
-        weaponFactor = settings->Weapon.BowDamageMult;
-
-        float bowSpeed = data.weaponSource->GetSpeed();
-
-        if (bowSpeed > 0.0f) {
-            drawFactor = 1.0f + ((1.0f / bowSpeed) - 1.0f) * settings->Weapon.BowDrawSpeedMult;
-        }
-    }
-
-    float arrowDamage = 0.0f;
-
-    if (data.ammoSource) {
-        arrowDamage = data.ammoSource->GetRuntimeData().data.damage;
-    }
-
-    float arrowContribution = arrowDamage * settings->Weapon.ArrowDamageMult;
-
-    float stagger = (weaponDamage * drawFactor * weaponFactor) + arrowContribution;
-
-    float bowBonus = 0.0f;
-
-    if (aggressor && aggressor->AsActorValueOwner()) {
-        bowBonus = aggressor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kBowStaggerBonus);
-    }
-
-    stagger *= 1.0f + bowBonus;
+    const auto terms = CalculateProjectilePoiseTerms(aggressor, data.weaponSource, data.ammoSource, weaponDamage);
+    const float stagger = terms.stagger;
 
     if (settings->Debug.LogWeaponCalcs) {
         logger::info(FMT_STRING("[Projectile Poise] {}\n"
@@ -223,8 +271,8 @@ float HitEventHandler::CalculateProjectileStagger(RE::Actor* aggressor, RE::Proj
                                 "  Bow Stagger Bonus: {:.1f}%\n"
                                 "  Poise Damage: {:.2f}"),
                      data.weaponSource->GetName(), isCrossbow ? "Crossbow" : "Bow",
-                     data.ammoSource ? data.ammoSource->GetName() : "None", weaponDamage, weaponFactor, drawFactor,
-                     arrowDamage, settings->Weapon.ArrowDamageMult * 100.0f, bowBonus * 100.0f, stagger);
+                     data.ammoSource ? data.ammoSource->GetName() : "None", weaponDamage, terms.weaponFactor, terms.drawFactor,
+                     terms.arrowDamage, settings->Weapon.ArrowDamageMult * 100.0f, terms.bowBonus * 100.0f, stagger);
     }
 
     return stagger;
@@ -362,10 +410,11 @@ float HitEventHandler::GetUnarmedDamage(RE::Actor* a_actor) {
     float maxDamage = _maxWeapon->GetAttackDamage() * settings->Global.EquipmentReferenceMultiplier;
 
     float damageRange = maxDamage - minDamage;
-    if (damageRange <= 0.0f) {
-        return settings->Global.MinPoise;
-    }
-    float normalizedDamage = std::clamp((unarmedDamage - minDamage) / damageRange, 0.0f, 1.0f);
+
+    // Invalid reference range: retain normal gauntlet, skill and H2H scaling.
+    float normalizedDamage = damageRange > 0.0f
+        ? std::clamp((unarmedDamage - minDamage) / damageRange, 0.0f, 1.0f)
+        : 0.0f;
 
     float r1 = normalizedDamage * settings->Global.WeaponScalingCurve;
     float r2 = r1 / (1.0f + r1);
@@ -580,7 +629,7 @@ float HitEventHandler::GetStaffDamage(RE::Actor* a_actor, RE::TESObjectWEAP* a_s
     float totalDamage = 0.0f;
 
     for (const auto& effect : enchantment->effects) {
-        if (!effect || !effect->baseEffect) {
+        if (!effect || !effect->baseEffect || !effect->baseEffect->IsDetrimental()) {
             continue;
         }
 
@@ -598,16 +647,13 @@ float HitEventHandler::GetStaffDamage(RE::Actor* a_actor, RE::TESObjectWEAP* a_s
         // kHealth -> Health
         avName.erase(0, 1);
 
-        const bool detrimental = magnitude > 0.0f;
+        const auto damageMultiplier = FindMagicPreviewDamageMultiplier(avName);
 
-        const auto jsonAV =
-            settings->JSONSettings["Magic Effects"]["Actor Values"][detrimental ? "Damage" : "Recovery"][avName];
-
-        if (jsonAV == nullptr) {
+        if (!damageMultiplier) {
             continue;
         }
 
-        float poiseDamage = static_cast<float>(jsonAV) * magnitude;
+        float poiseDamage = *damageMultiplier * magnitude;
 
         if (poiseDamage <= 0.0f) {
             continue;
@@ -639,14 +685,7 @@ float HitEventHandler::GetStaffDamage(RE::Actor* a_actor, RE::TESObjectWEAP* a_s
         // Magic scaling
         // ====================================================
 
-        const float poiseRange = settings->Global.MaxPoise - settings->Global.MinPoise;
-
-        if (poiseDamage > settings->Global.MinPoise && poiseRange > 0.0f) {
-            const float excess = poiseDamage - settings->Global.MinPoise;
-            poiseDamage = settings->Global.MinPoise + (excess / (1.0f + (excess / poiseRange)));
-
-            poiseDamage = std::min(poiseDamage, settings->Global.MaxPoise);
-        }
+        poiseDamage = ScaleMagicPreviewPoiseDamage(poiseDamage);
 
         totalDamage += poiseDamage;
 
@@ -694,11 +733,11 @@ bool HitEventHandler::IsCreature(RE::Actor* actor) {
 float HitEventHandler::ApplyAttackMultiplier(RE::HitData* hitData, float stagger) {
     auto settings = Settings::GetSingleton();
 
-    if (!hitData || !hitData->attackData) {
+    if (!hitData) {
         return stagger;
     }
 
-    const float staggerOffset = hitData->attackData->data.staggerOffset;
+    const float staggerOffset = hitData->attackData ? hitData->attackData->data.staggerOffset : 0.0f;
     const bool isPowerAttack = hitData->flags.any(RE::HitData::Flag::kPowerAttack);
 
     // Original Chocolate Poise stagger scaling.
@@ -742,7 +781,10 @@ float HitEventHandler::CalculateBashStagger(RE::Actor* aggressor, RE::HitData* h
 
     if (leftHand && leftHand->formType == RE::FormType::Armor) {
         if (auto* armor = leftHand->As<RE::TESObjectARMO>()) {
-            return GetBashDamage(armor) * bashMultiplier;
+            // Shield bashes and shield strikes use the same base poise formula.
+            // Preserve the existing bash multiplier and non-shield fallback.
+            const float baseDamage = armor->IsShield() ? GetShieldDamage(aggressor) : GetBashDamage(armor);
+            return baseDamage * bashMultiplier;
         }
         return GetMiscDamage() * bashMultiplier;
     }
@@ -1099,6 +1141,8 @@ void HitEventHandler::PreProcessHit(RE::Actor* target, RE::HitData* hitData) {
     if (!target || !hitData) {
         return;
     }
+    // Disable vanilla stagger even if the target cannot receive poise damage.
+    hitData->stagger = 0.0f;
 
     auto poiseAV = PoiseAV::GetSingleton();
 
@@ -1115,8 +1159,6 @@ void HitEventHandler::PreProcessHit(RE::Actor* target, RE::HitData* hitData) {
         poiseAV->DamageAndCheckPoise(target, aggressor, poiseDamage, hitData);
     }
 
-    // Disable Skyrim vanilla stagger calculation
-    hitData->stagger = 0;
 }
 
 // API CALLS
@@ -1152,15 +1194,8 @@ float HitEventHandler::GetHandDamage(RE::Actor* a_actor, bool a_leftHand) {
                 // Bow / Crossbow
                 // ====================================================
                 if (weapon->IsBow() || weapon->IsCrossbow()) {
-                    float damage = GetWeaponDamage(weapon);
-
-                    auto* ammo = a_actor->GetCurrentAmmo();
-
-                    if (ammo) {
-                        damage += ammo->GetRuntimeData().data.damage * Settings::GetSingleton()->Weapon.ArrowDamageMult;
-                    }
-
-                    return damage;
+                    return CalculateProjectilePoiseTerms(
+                        a_actor, weapon, a_actor->GetCurrentAmmo(), GetWeaponDamage(weapon)).stagger;
                 }
 
                 // ====================================================
@@ -1195,15 +1230,8 @@ float HitEventHandler::GetHandDamage(RE::Actor* a_actor, bool a_leftHand) {
         // Bow / Crossbow
         // ========================================================
         if (weapon->IsBow() || weapon->IsCrossbow()) {
-            float damage = GetWeaponDamage(weapon);
-
-            auto* ammo = a_actor->GetCurrentAmmo();
-
-            if (ammo) {
-                damage += ammo->GetRuntimeData().data.damage * Settings::GetSingleton()->Weapon.ArrowDamageMult;
-            }
-
-            return damage;
+            return CalculateProjectilePoiseTerms(
+                a_actor, weapon, a_actor->GetCurrentAmmo(), GetWeaponDamage(weapon)).stagger;
         }
 
         return GetWeaponDamage(weapon);
@@ -1229,7 +1257,7 @@ float HitEventHandler::GetHandDamage(RE::Actor* a_actor, bool a_leftHand) {
         float totalDamage = 0.0f;
 
         for (const auto& effect : spell->effects) {
-            if (!effect || !effect->baseEffect) {
+            if (!effect || !effect->baseEffect || !effect->baseEffect->IsDetrimental()) {
                 continue;
             }
 
@@ -1247,16 +1275,13 @@ float HitEventHandler::GetHandDamage(RE::Actor* a_actor, bool a_leftHand) {
             // kHealth -> Health
             avName.erase(0, 1);
 
-            const bool detrimental = magnitude > 0.0f;
+            const auto damageMultiplier = FindMagicPreviewDamageMultiplier(avName);
 
-            const auto jsonAV =
-                settings->JSONSettings["Magic Effects"]["Actor Values"][detrimental ? "Damage" : "Recovery"][avName];
-
-            if (jsonAV == nullptr) {
+            if (!damageMultiplier) {
                 continue;
             }
 
-            float poiseDamage = static_cast<float>(jsonAV) * magnitude;
+            float poiseDamage = *damageMultiplier * magnitude;
 
             if (poiseDamage <= 0.0f) {
                 continue;
@@ -1288,10 +1313,7 @@ float HitEventHandler::GetHandDamage(RE::Actor* a_actor, bool a_leftHand) {
             // Magic scaling
             // ====================================================
 
-            if (poiseDamage > settings->Global.MinPoise) {
-                const float excess = poiseDamage - settings->Global.MinPoise;
-                poiseDamage = settings->Global.MinPoise + (excess / (1.0f + (excess / settings->Global.MaxPoise)));
-            }
+            poiseDamage = ScaleMagicPreviewPoiseDamage(poiseDamage);
 
             totalDamage += poiseDamage;
 

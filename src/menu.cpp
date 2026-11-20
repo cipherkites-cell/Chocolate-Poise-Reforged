@@ -1,4 +1,4 @@
-#include "Menu.h"
+#include "menu.h"
 
 #include <SKSE/SKSE.h>
 #include <SKSEMenuFramework.h>
@@ -279,8 +279,15 @@ namespace {
         ui::Text("Magic");
         ui::Separator();
 
-        ui::SliderFloat("Magic Resistance Multiplier", &settings->Magic.ResistanceMult, 0.0f, 3.0f, "%.2f");
+        ui::Checkbox("Use native magic damage (experimental)", &settings->Magic.UseNativeDamage);
+        ui::Text("Skips CPR's extra resistance calculation; verify hook input with debug logs.");
+        if (!settings->Magic.UseNativeDamage) {
+            ui::SliderFloat("Legacy Magic Resistance Multiplier", &settings->Magic.ResistanceMult, 0.0f, 3.0f, "%.2f");
+        }
         ui::SliderFloat("Magic Damage Multiplier", &settings->Magic.DamageMult, 0.0f, 3.0f, "%.2f");
+        ui::SliderFloat("Small Magic Hit Multiplier (<5)", &settings->Magic.SmallHitDamageMult,
+                        0.0f, 3.0f, "%.2f");
+        ui::Text("Applies to incoming magic damage below 5 per hit; no impact-tier graph selection.");
 
         ui::Separator();
 
@@ -290,11 +297,15 @@ namespace {
         if (auto* player = RE::PlayerCharacter::GetSingleton()) {
             const auto formID = player->GetFormID();
 
-            const float magicResistance = Poise_GetEffectiveMagicResistance(player);
             const float rightHandDamage = Poise_GetHandDamage(formID, false);
             const float leftHandDamage = Poise_GetHandDamage(formID, true);
 
-            ui::Text("Magic Poise Damage Reduction: %.1f%%", magicResistance);
+            if (settings->Magic.UseNativeDamage) {
+                ui::Text("Magic resistance: game-resolved input (custom reduction disabled)");
+            } else {
+                const float magicResistance = Poise_GetEffectiveMagicResistance(player);
+                ui::Text("Legacy estimated Magic Poise Reduction: %.1f%%", magicResistance);
+            }
             ui::Text("Right Hand Poise Damage: %.2f", rightHandDamage);
             ui::Text("Left Hand Poise Damage: %.2f", leftHandDamage);
         } else {

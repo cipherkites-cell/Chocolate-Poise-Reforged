@@ -1,17 +1,48 @@
 #include "ActiveEffectHandler.h"
 
 #include <algorithm>
+#include <cmath>
 #include <magic_enum/magic_enum.hpp>
+#include <mutex>
+#include <optional>
+#include <shared_mutex>
+#include <string>
 
-#include "Integrations.h"
+#include "AVManager.h"
 #include "PoiseAV.h"
 #include "Settings.h"
 
+namespace SmallMagicTick {
+    void Damage(RE::Actor* target, RE::Actor* aggressor, float poiseDamage);
+}
+
+namespace {
+    // Incoming damage is already reduced by Skyrim's magic/elemental resistance.
+    // This is a magnitude-based small-tick heuristic, not true DoT identification.
+    constexpr float kSmallMagicHitThreshold = 5.0f;
+
+    // Shared read-only lookup: missing or malformed entries must not modify JSONSettings.
+    std::optional<float> FindEffectMultiplier(const std::string& a_avName, bool a_detrimental) {
+        const auto& config = Settings::GetSingleton()->JSONSettings;
+        if (!config.is_object()) return std::nullopt;
+
+        const auto magic = config.find("Magic Effects");
+        if (magic == config.end() || !magic->is_object()) return std::nullopt;
+
+        const auto actorValues = magic->find("Actor Values");
+        if (actorValues == magic->end() || !actorValues->is_object()) return std::nullopt;
+
+        const auto effectType = actorValues->find(a_detrimental ? "Damage" : "Recovery");
+        if (effectType == actorValues->end() || !effectType->is_object()) return std::nullopt;
+
+        const auto value = effectType->find(a_avName);
+        if (value == effectType->end() || !value->is_number()) return std::nullopt;
+
+        return value->get<float>();
+    }
+}
+
 float ActiveEffectHandler::CalculateEffectMultiplier(RE::ActorValue a_actorValue, bool a_detrimental) {
-    auto settings = Settings::GetSingleton();
-
-    const std::string effectType = a_detrimental ? "Damage" : "Recovery";
-
     std::string avName{magic_enum::enum_name(a_actorValue)};
 
     if (avName.empty()) {
@@ -21,16 +52,14 @@ float ActiveEffectHandler::CalculateEffectMultiplier(RE::ActorValue a_actorValue
     // Remove k prefix (kHealth -> Health)
     avName.erase(0, 1);
 
-    const auto jsonValue = settings->JSONSettings["Magic Effects"]["Actor Values"][effectType][avName];
-
-    return jsonValue != nullptr ? static_cast<float>(jsonValue) : 0.0f;
+    return FindEffectMultiplier(avName, a_detrimental).value_or(0.0f);
 }
 
 void ActiveEffectHandler::ProcessValueModifier(RE::Actor* a_target, RE::ActorValue a_actorValue, float a_magnitudeDelta,
                                                RE::Actor* a_aggressor) {
     auto settings = Settings::GetSingleton();
 
-    if (!a_target || std::abs(a_magnitudeDelta) <= 0.001f) {
+    if (!a_target || !std::isfinite(a_magnitudeDelta) || a_magnitudeDelta == 0.0f) {
         return;
     }
 
@@ -44,9 +73,40 @@ void ActiveEffectHandler::ProcessValueModifier(RE::Actor* a_target, RE::ActorVal
 
     const bool detrimental = a_magnitudeDelta > 0.0f;
 
-    auto jsonAV = settings->JSONSettings["Magic Effects"]["Actor Values"][detrimental ? "Damage" : "Recovery"][avName];
+    const auto effectMultiplier = FindEffectMultiplier(avName, detrimental);
 
-    if (jsonAV == nullptr) {
+    if (!effectMultiplier) {
+        return;
+    }
+
+    const float multiplier = *effectMultiplier;
+    if (!std::isfinite(multiplier)) return;
+    const bool logMagic = settings->Debug.LogMagicEffectCalcs && std::abs(a_magnitudeDelta) >= 0.1f;
+
+    // Recovery deltas are negative under the existing hook sign convention.
+    // Restore the custom Poise actor value directly; do not treat healing as
+    // incoming damage, and do not apply damage-only scaling or resistance.
+    if (!detrimental) {
+        const float poiseRestored = multiplier * -a_magnitudeDelta;
+        if (!std::isfinite(poiseRestored) || poiseRestored <= 0.0f || a_target->IsDead()) {
+            return;
+        }
+
+        auto* avManager = AVManager::GetSingleton();
+        {
+            std::lock_guard<std::shared_mutex> lock(avManager->mtx);
+            avManager->RestoreActorValue(PoiseAV::g_avName, a_target, poiseRestored);
+        }
+
+        if (logMagic) {
+            logger::info(
+                "[Magic Poise Recovery] {}\n"
+                "  Effect: {}\n"
+                "  Recovery Magnitude: {:.2f}\n"
+                "  Recovery Multiplier: {:.2f}x\n"
+                "  Poise Restored (requested): {:.2f}",
+                a_target->GetName(), avName, -a_magnitudeDelta, multiplier, poiseRestored);
+        }
         return;
     }
 
@@ -55,10 +115,6 @@ void ActiveEffectHandler::ProcessValueModifier(RE::Actor* a_target, RE::ActorVal
     if (!poiseAV->CanDamageActor(a_target)) {
         return;
     }
-
-    const float effectMultiplier = static_cast<float>(jsonAV);
-
-    const bool logMagic = settings->Debug.LogMagicEffectCalcs && std::abs(a_magnitudeDelta) >= 0.1f;
 
     if (logMagic) {
         logger::info(
@@ -69,7 +125,8 @@ void ActiveEffectHandler::ProcessValueModifier(RE::Actor* a_target, RE::ActorVal
             a_target->GetName(), a_aggressor ? a_aggressor->GetName() : "None", avName, a_magnitudeDelta);
     }
 
-    float poiseDamage = effectMultiplier * a_magnitudeDelta;
+    const bool smallMagicHit = a_magnitudeDelta < kSmallMagicHitThreshold;
+    float poiseDamage = multiplier * a_magnitudeDelta;
 
     if (logMagic) {
         logger::info(
@@ -77,52 +134,15 @@ void ActiveEffectHandler::ProcessValueModifier(RE::Actor* a_target, RE::ActorVal
             "  Effect Strength: {:.2f}\n"
             "  Effect Multiplier: {:.2f}x\n"
             "  Starting Poise Damage: {:.2f}",
-            a_target->GetName(), a_magnitudeDelta, effectMultiplier, poiseDamage);
+            a_target->GetName(), a_magnitudeDelta, multiplier, poiseDamage);
     }
 
-    if (poiseDamage <= 0.0f) {
+    if (!std::isfinite(poiseDamage) || poiseDamage <= 0.0f) {
         return;
     }
 
-    //
-    // Perk modifiers
-    //
-
-    if (a_aggressor) {
-        float baseMult = 1.0f;
-
-        PoiseAV::ApplyPerkEntryPoint(34, a_aggressor->As<RE::Character>(), a_target->As<RE::Character>(), &baseMult);
-
-        PoiseAV::ApplyPerkEntryPoint(33, a_target->As<RE::Character>(), a_aggressor->As<RE::Character>(), &baseMult);
-
-        const float before = poiseDamage;
-
-        poiseDamage *= baseMult;
-
-        if (logMagic) {
-            logger::info(
-                "[Magic Perks] {}\n"
-                "  Perk Damage Modifier: {:.2f}x\n"
-                "  Poise Damage: {:.2f} -> {:.2f}",
-                a_target->GetName(), baseMult, before, poiseDamage);
-        }
-
-        if (poiseDamage > 0.0f) {
-            const float damageMultiplier = settings->GetDamageMultiplier(a_aggressor, a_target);
-
-            const float damageBefore = poiseDamage;
-
-            poiseDamage *= damageMultiplier;
-
-            if (logMagic) {
-                logger::info(
-                    "[Magic Difficulty] {}\n"
-                    "  Difficulty Damage Modifier: {:.2f}x\n"
-                    "  Poise Damage: {:.2f} -> {:.2f}",
-                    a_target->GetName(), damageMultiplier, damageBefore, poiseDamage);
-            }
-        }
-    }
+    // Stagger perks and difficulty scaling are applied once by
+    // PoiseAV::DamageAndCheckPoise(), after magic-specific calculations.
 
     //
     // Magic damage multiplier
@@ -144,11 +164,14 @@ void ActiveEffectHandler::ProcessValueModifier(RE::Actor* a_target, RE::ActorVal
     // Magic scaling
     //
 
-    if (poiseDamage > 25.0f) {
+    if (smallMagicHit) {
+        // Linear small-hit conversion; the configurable factor is applied
+        // after the global magic multiplier. No impact-tier selection.
+        poiseDamage *= settings->Magic.SmallHitDamageMult;
+    } else if (poiseDamage > 25.0f) {
+        // Preserve the established full-hit scaling formula exactly.
         const float before = poiseDamage;
-
         const float excess = poiseDamage - 25.0f;
-
         poiseDamage = 25.0f + (excess / (1.0f + (excess / 100.0f)));
 
         if (logMagic) {
@@ -160,59 +183,38 @@ void ActiveEffectHandler::ProcessValueModifier(RE::Actor* a_target, RE::ActorVal
         }
     }
 
-    const float beforeResist = poiseDamage;
-
-    poiseDamage = ApplyMagicPoiseResistance(a_target, poiseDamage);
+    // a_magnitudeDelta is the native resistance-adjusted damage. Applying
+    // CPR's old average-resistance approximation here would double-count it.
+    if (!std::isfinite(poiseDamage) || poiseDamage <= 0.0f) {
+        return;
+    }
 
     if (logMagic) {
         logger::info(
             "[Magic Final Poise] {}\n"
             "  Effect: {}\n"
-            "  Before Magic Resistance: {:.2f}\n"
-            "  Final Poise Damage: {:.2f}",
-            a_target->GetName(), avName, beforeResist, poiseDamage);
+            "  Small Tick: {}\n"
+            "  Final Poise Damage: {:.3f}",
+            a_target->GetName(), avName, smallMagicHit, poiseDamage);
     }
 
-    if (poiseDamage < 1.0f) {
-        return;
+    if (smallMagicHit) {
+        SmallMagicTick::Damage(a_target, a_aggressor, poiseDamage);
+    } else {
+        poiseAV->DamageAndCheckPoise(a_target, a_aggressor, poiseDamage);
     }
-
-    poiseAV->DamageAndCheckPoise(a_target, a_aggressor, poiseDamage);
 }
 
+// Kept for API compatibility. The native damage hook is post-resistance,
+// so CPR must not multiply it by another independent resistance estimate.
 float ActiveEffectHandler::ApplyMagicPoiseResistance(RE::Actor* a_target, float a_damage) {
-    if (!a_target) {
-        return a_damage;
-    }
-
-    auto* settings = Settings::GetSingleton();
-
-    const float effectiveResist = GetEffectiveMagicResistance(a_target);
-    const float finalMult = 1.0f - (effectiveResist / 100.0f);
-    const float finalDamage = a_damage * finalMult;
-
-    if (settings->Debug.LogMagicEffectCalcs && a_damage >= 1.0f) {
-        if (effectiveResist >= 0.0f) {
-            logger::info(
-                "[Magic Resistance] {}\n"
-                "  Effective Magic Resistance: {:.1f}%\n"
-                "  Poise Damage Reduction: {:.1f}%\n"
-                "  Poise Damage: {:.2f} -> {:.2f}",
-                a_target->GetName(), effectiveResist, effectiveResist, a_damage, finalDamage);
-        } else {
-            logger::info(
-                "[Magic Resistance] {}\n"
-                "  Effective Magic Resistance: {:.1f}%\n"
-                "  Poise Damage Increase: {:.1f}%\n"
-                "  Poise Damage: {:.2f} -> {:.2f}",
-                a_target->GetName(), effectiveResist, -effectiveResist, a_damage, finalDamage);
-        }
-    }
-
-    return finalDamage;
+    (void)a_target;
+    return a_damage;
 }
 
-// API Function
+// API: the actor's general magic resistance component only. The effective
+// combined MR + ER depends on the incoming effect's elemental type, which
+// this actor-only interface cannot determine.
 float ActiveEffectHandler::GetEffectiveMagicResistance(RE::Actor* a_target) {
     if (!a_target) {
         return 0.0f;
@@ -223,36 +225,12 @@ float ActiveEffectHandler::GetEffectiveMagicResistance(RE::Actor* a_target) {
         return 0.0f;
     }
 
-    auto* settings = Settings::GetSingleton();
-
     const float magicResist = avOwner->GetActorValue(RE::ActorValue::kResistMagic);
-
-    const float fireResist = avOwner->GetActorValue(RE::ActorValue::kResistFire);
-
-    const float frostResist = avOwner->GetActorValue(RE::ActorValue::kResistFrost);
-
-    const float shockResist = avOwner->GetActorValue(RE::ActorValue::kResistShock);
-
-    const float elementalAverage = (fireResist + frostResist + shockResist) / 3.0f;
-
-    float effectiveResist = (magicResist * 0.65f) + (elementalAverage * 0.35f);
-
-    if (Integrations::bladeAndBluntInstalled) {
-        effectiveResist += GetBladeAndBluntMagicResistance(a_target) * 100.0f;
+    if (!std::isfinite(magicResist)) {
+        return 0.0f;
     }
 
-    effectiveResist = std::clamp(effectiveResist, -100.0f, 100.0f);
-
-    if (effectiveResist <= 0.0f) {
-        return effectiveResist;
-    }
-
-    const float normalized = effectiveResist / 100.0f;
-    const float scaled = normalized * (1.5f * settings->Magic.ResistanceMult);
-
-    const float reduction = scaled / (1.0f + scaled);
-
-    return reduction * 100.0f;
+    return std::clamp(magicResist, -100.0f, a_target->IsPlayerRef() ? 85.0f : 100.0f);
 }
 
 float ActiveEffectHandler::GetBladeAndBluntMagicResistance(RE::Actor* a_target) {
@@ -275,6 +253,7 @@ float ActiveEffectHandler::GetBladeAndBluntMagicResistance(RE::Actor* a_target) 
     //
     // 1000+ AR:
     //     capped at 40%
+
     if (armor <= 500.0f) {
         armorMagicResistance = armor * 0.0005f;
     } else {

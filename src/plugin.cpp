@@ -1,4 +1,5 @@
 #include "AVManager.h"
+#include "AttackDirectionTracker.h"
 #include "Events.h"
 #include "HitEventHandler.h"
 #include "Hooks.h"
@@ -11,6 +12,10 @@
 #include "Settings.h"
 
 void MessageHandler(SKSE::MessagingInterface::Message* message) {
+    if (!message) {
+        return;
+    }
+
     switch (message->type) {
         case SKSE::MessagingInterface::kDataLoaded: {
             auto poiseAV = PoiseAV::GetSingleton();
@@ -18,6 +23,8 @@ void MessageHandler(SKSE::MessagingInterface::Message* message) {
 
             auto settings = Settings::GetSingleton();
             settings->LoadSettings();
+
+            AttackDirectionTracker::GetSingleton()->Initialize();
 
             HitEventHandler::GetSingleton()->InitializeEquipmentCache();
             break;
@@ -38,8 +45,13 @@ void MessageHandler(SKSE::MessagingInterface::Message* message) {
             break;
         }
 
+        case SKSE::MessagingInterface::kPostLoadGame:
+        case SKSE::MessagingInterface::kNewGame: {
+            AttackDirectionTracker::GetSingleton()->OnGameLoaded();
+            break;
+        }
+
         case SKSE::MessagingInterface::kPreLoadGame:
-        case SKSE::MessagingInterface::kNewGame:
             break;
 
         default:

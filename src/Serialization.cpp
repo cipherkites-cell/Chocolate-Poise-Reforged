@@ -2,6 +2,12 @@
 
 #include "AVManager.h"
 
+#include <charconv>
+#include <cstdint>
+#include <mutex>
+#include <shared_mutex>
+#include <string>
+
 namespace Serialization {
     void SaveCallback(SKSE::SerializationInterface* a_intfc) {
         auto avManager = AVManager::GetSingleton();
@@ -59,46 +65,58 @@ namespace Serialization {
     }
 
     bool Load(SKSE::SerializationInterface* a_intfc, json& parsedJson) {
-        uint32_t size;
+        std::uint32_t size = 0;
 
-        if (!a_intfc->ReadRecordData(size)) {
-            logger::error("Failed to load size!");
+        if (a_intfc->ReadRecordData(size) != sizeof(size)) {
+            logger::error("Failed to read serialized record size!");
             return false;
         }
 
-        std::string elem;
-        elem.resize(size);
+        // A corrupted length must not cause an unbounded allocation.
+        constexpr std::uint32_t kMaxJsonSize = 32u * 1024u * 1024u;
+        if (size == 0 || size > kMaxJsonSize) {
+            logger::error("Invalid serialized JSON size: {} bytes", size);
+            return false;
+        }
 
-        if (!a_intfc->ReadRecordData(elem.data(), size)) {
-            logger::error("Failed to load element!");
+        std::string elem(size, '\0');
+        if (a_intfc->ReadRecordData(elem.data(), size) != size) {
+            logger::error("Failed to read complete serialized JSON payload!");
             return false;
         }
 
         logger::debug("Deserialized {}", elem);
 
-        json temporaryJson = json::parse(elem);
+        json temporaryJson;
+        try {
+            temporaryJson = json::parse(elem);
+        } catch (const json::exception& e) {
+            logger::error("Failed to parse serialized JSON: {}", e.what());
+            return false;
+        }
+
+        if (!temporaryJson.is_object()) {
+            logger::error("Serialized actor values must be a JSON object!");
+            return false;
+        }
 
         for (auto& el : temporaryJson.items()) {
-            std::string oldFormIDs = el.key();
+            const auto& oldFormIDs = el.key();
+            RE::FormID oldFormID = 0;
 
-            try {
-                RE::FormID oldFormID = static_cast<RE::FormID>(std::stoul(oldFormIDs));
+            // Saved FormIDs use decimal keys. Require a complete, 32-bit value.
+            const auto [end, error] = std::from_chars(
+                oldFormIDs.data(), oldFormIDs.data() + oldFormIDs.size(), oldFormID, 10);
+            if (error != std::errc{} || end != oldFormIDs.data() + oldFormIDs.size()) {
+                logger::error("Invalid FormID in serialized actor values: {}", oldFormIDs);
+                continue;
+            }
 
-                RE::FormID newFormID = 0;
-
-                if (oldFormID != 0 && a_intfc->ResolveFormID(oldFormID, newFormID)) {
-                    std::string newFormIDs = std::to_string(newFormID);
-                    parsedJson[newFormIDs] = temporaryJson[oldFormIDs];
-
-                } else {
-                    logger::debug(FMT_STRING("Discarded removed form {:X}"), oldFormID);
-                }
-
-            } catch (const std::invalid_argument&) {
-                logger::error("Bad input: std::invalid_argument thrown");
-
-            } catch (const std::out_of_range&) {
-                logger::error("Integer overflow: std::out_of_range thrown");
+            RE::FormID newFormID = 0;
+            if (oldFormID != 0 && a_intfc->ResolveFormID(oldFormID, newFormID)) {
+                parsedJson[std::to_string(newFormID)] = el.value();
+            } else {
+                logger::debug(FMT_STRING("Discarded removed form {:X}"), oldFormID);
             }
         }
 

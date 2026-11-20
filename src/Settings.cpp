@@ -225,6 +225,8 @@ void Settings::LoadINI(const wchar_t* a_path) {
 
     Magic.DamageMult =
         getFloatVal("Magic", "DamageMult", "General Damage Settings", "Magic Damage Multiplier", Magic.DamageMult);
+    Magic.SmallHitDamageMult = getFloat("Magic", "SmallHitDamageMult", Magic.SmallHitDamageMult);
+    Magic.UseNativeDamage = ini.GetBoolValue("Magic", "UseNativeDamage", Magic.UseNativeDamage);
 
     // NPC / Player Multipliers
     Global.ToPCMult =
@@ -325,7 +327,8 @@ void Settings::LoadINI(const wchar_t* a_path) {
 
     logger::info(FMT_STRING("  [Magic] ResistanceMult={}"), Magic.ResistanceMult);
 
-    logger::info(FMT_STRING("  [Magic] DamageMult={}"), Magic.DamageMult);
+    logger::info(FMT_STRING("  [Magic] DamageMult={} SmallHitDamageMult={} UseNativeDamage={} (experimental)"),
+                 Magic.DamageMult, Magic.SmallHitDamageMult, Magic.UseNativeDamage);
 
     logger::info(FMT_STRING("  [Global] ToPCMult={} ToNPCMult={} DifficultyScaling={} WeaponScalingCurve={} "
                             "ArmorScalingCurve={} EquipmentReferenceMultiplier={} LevelDifferenceMult={} "
@@ -501,6 +504,8 @@ void Settings::Save() {
     // Magic
     writeFloat("Magic", "ResistanceMult", Magic.ResistanceMult);
     writeFloat("Magic", "DamageMult", Magic.DamageMult);
+    writeFloat("Magic", "SmallHitDamageMult", Magic.SmallHitDamageMult);
+    writeBool("Magic", "UseNativeDamage", Magic.UseNativeDamage);
 
     // Global
     writeFloat("Global", "ToPCMult", Global.ToPCMult);
