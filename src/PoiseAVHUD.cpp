@@ -1,5 +1,7 @@
 #include "PoiseAVHUD.h"
 
+#include <cfloat>
+
 #include "AVManager.h"
 
 float PoiseAVHUD::GetMaxSpecial(RE::Actor* a_actor) {

@@ -1,7 +1,5 @@
 #include "PoiseAV.h"
-
 #include <unordered_map>
-
 #include "AVManager.h"
 #include "HitEventHandler.h"
 #include "PoiseAPI.h"
@@ -13,6 +11,11 @@ namespace {
     std::unordered_map<RE::FormID, uint32_t> poiseBreakColors;
     constexpr float kStaggerRetryInterval = 0.25f;
     std::unordered_map<RE::FormID, float> staggerRetryDelays;
+    // A staggered actor remains at zero poise while TrueHUD flashes its special bar.
+    // Match TrueHUD's 0.6s short flash; long flashes last 1.2s and can linger after refill.
+    constexpr float kPoiseBreakFlashInterval = 0.60f;
+    // The timer entry also records that this actor actually entered a stagger.
+    std::unordered_map<RE::FormID, float> staggerFlashTimers;
     // Graph selectors are short-lived animation triggers, not persistent state.
     constexpr float kImpactGraphDuration = 0.25f;
     std::unordered_map<RE::FormID, float> impactGraphResetDelays;
@@ -417,6 +420,7 @@ float PoiseAV::CheckImpact(RE::Actor* a_target, RE::Actor* a_aggressor, float a_
     } else if (impactStrength >= settings->Impact.Large * thresholdScale) {
         impactTier = 2;
         breakColor = settings->TrueHUD.PoiseBreakLargeColor;
+        SetDirectionalStagger(a_aggressor, a_target);
     } else if (impactStrength >= settings->Impact.Normal * thresholdScale) {
         impactTier = 1;
         breakColor = settings->TrueHUD.PoiseBreakNormalColor;
@@ -472,8 +476,10 @@ void PoiseAV::HandlePoiseBreak(RE::Actor* a_target, RE::Actor* a_aggressor, floa
         PoiseAVHUD::trueHUDInterface && settings->TrueHUD.SpecialBar) {
         auto colorIt = poiseBreakColors.find(a_target->GetFormID());
         if (colorIt != poiseBreakColors.end()) {
-            PoiseAVHUD::trueHUDInterface->OverrideSpecialBarColor(a_target->GetHandle(),
-                                                                  TRUEHUD_API::BarColorType::BarColor, colorIt->second);
+            // Souls-like light actors do not empty their bar. Keep the native
+            // one-shot flash, but assign its actual FlashColor (not BarColor).
+            PoiseAVHUD::trueHUDInterface->OverrideSpecialBarColor(
+                a_target->GetHandle(), TRUEHUD_API::BarColorType::FlashColor, colorIt->second);
         }
         PoiseAVHUD::trueHUDInterface->FlashActorSpecialBar(SKSE::GetPluginHandle(), a_target->GetHandle(), true);
     }
@@ -617,7 +623,6 @@ namespace SmallMagicTick {
         PoiseAV::GetSingleton()->DamageAndCheckPoise(target, aggressor, poiseDamage);
     }
 }
-
 void PoiseAV::Update(RE::Actor* a_actor, float a_delta) {
     auto settings = Settings::GetSingleton();
     if (!a_actor) {
@@ -670,30 +675,67 @@ void PoiseAV::Update(RE::Actor* a_actor, float a_delta) {
         currentPoise = avManager->GetActorValue(g_avName, a_actor);
     }
     if (currentPoise <= 0.0f) {
+        const auto actorID = a_actor->GetFormID();
         auto actorState = a_actor->AsActorState();
-        if (actorState && actorState->actorState2.staggered) {
-            staggerRetryDelays.erase(a_actor->GetFormID());
+        const bool isStaggered = actorState && actorState->actorState2.staggered;
+
+        if (isStaggered) {
+            // The bar stays empty for the full stagger, not just its first frame.
+            staggerRetryDelays.erase(actorID);
+            auto [it, inserted] = staggerFlashTimers.try_emplace(actorID, 0.0f);
+            (void)inserted;
+            if (std::isfinite(a_delta) && a_delta > 0.0f) {
+                it->second -= a_delta;
+            }
+            if (it->second <= 0.0f) {
+                if (PoiseAVHUD::trueHUDInterface && settings->TrueHUD.SpecialBar) {
+                    const auto colorIt = poiseBreakColors.find(actorID);
+                    const auto color = colorIt != poiseBreakColors.end()
+                                           ? colorIt->second : settings->TrueHUD.SpecialBarDepletedColor;
+                    // TrueHUD uses FlashColor for its special-bar flash, not
+                    // BarColor or BackgroundColor. Leave the resource empty.
+                    PoiseAVHUD::trueHUDInterface->OverrideSpecialBarColor(
+                        a_actor->GetHandle(), TRUEHUD_API::BarColorType::FlashColor, color);
+                    // A short flash finishes sooner if poise refills mid-animation.
+                    // There is no public TrueHUD API to cancel an in-flight flash.
+                    PoiseAVHUD::trueHUDInterface->FlashActorSpecialBar(
+                        SKSE::GetPluginHandle(), a_actor->GetHandle(), false);
+                }
+                it->second = kPoiseBreakFlashInterval;
+            }
+        } else if (staggerFlashTimers.erase(actorID) > 0) {
+            // Stop scheduling flashes as soon as the stagger ends; restore the
+            // default color before the poise resource refills.
+            if (PoiseAVHUD::trueHUDInterface && settings->TrueHUD.SpecialBar) {
+                PoiseAVHUD::trueHUDInterface->RevertSpecialBarColor(
+                    a_actor->GetHandle(), TRUEHUD_API::BarColorType::FlashColor);
+            }
             {
                 std::lock_guard<std::shared_mutex> lk(avManager->mtx);
                 avManager->RestoreActorValueToMax(g_avName, a_actor);
             }
-            if (PoiseAVHUD::trueHUDInterface && settings->TrueHUD.SpecialBar) {
-                PoiseAVHUD::trueHUDInterface->FlashActorSpecialBar(SKSE::GetPluginHandle(), a_actor->GetHandle(), true);
-            }
             RemoveFromFaction(a_actor, ForceFullBodyStagger);
-        } else {
-            if (!GetBoolVariable(a_actor, "bKaputt_IsInKillMove") && actorState && !actorState->actorState2.staggered) {
-                float& retryDelay = staggerRetryDelays[a_actor->GetFormID()];
+        } else if (actorState && !GetBoolVariable(a_actor, "bKaputt_IsInKillMove")) {
+            // The stagger has not started yet; retain existing retry behavior.
+            float& retryDelay = staggerRetryDelays[actorID];
+            if (std::isfinite(a_delta) && a_delta > 0.0f) {
                 retryDelay -= a_delta;
-                if (retryDelay <= 0.0f) {
-                    retryDelay = kStaggerRetryInterval;
-                    TryStagger(a_actor, 0.5f, nullptr);
-                }
+            }
+            if (retryDelay <= 0.0f) {
+                retryDelay = kStaggerRetryInterval;
+                TryStagger(a_actor, 0.5f, nullptr);
             }
         }
     } else {
         auto formID = a_actor->GetFormID();
         staggerRetryDelays.erase(formID);
+        // This also handles poise restored by another system before the
+        // native stagger flag clears: no more flash events after refill.
+        if (staggerFlashTimers.erase(formID) > 0 &&
+            PoiseAVHUD::trueHUDInterface && settings->TrueHUD.SpecialBar) {
+            PoiseAVHUD::trueHUDInterface->RevertSpecialBarColor(
+                a_actor->GetHandle(), TRUEHUD_API::BarColorType::FlashColor);
+        }
         auto it = regenDelays.find(formID);
         if (it != regenDelays.end()) {
             it->second -= a_delta;
@@ -740,6 +782,7 @@ void PoiseAV::GarbageCollection() {
     PruneInactiveEntries(regenDelays);
     PruneInactiveEntries(poiseBreakColors);
     PruneInactiveEntries(staggerRetryDelays);
+    PruneInactiveEntries(staggerFlashTimers);
     // Reset timers deliberately have a different retention rule: keep them
     // for any actor with 3D, even if that actor is not in high process.
     for (auto it = impactGraphResetDelays.begin(); it != impactGraphResetDelays.end();) {
