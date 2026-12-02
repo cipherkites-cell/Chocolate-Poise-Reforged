@@ -22,6 +22,18 @@ namespace {
     // Scoped per-thread flag: small magic ticks use normal damage processing
     // without selecting an OAR impact tier or direction.
     thread_local bool processingSmallMagicTick = false;
+    // Resolve the stagger mode for a specific target. PlayerStaggerMode only
+    // overrides the global mode for the player; NPCs and creatures always use it.
+    int ResolveStaggerMode(RE::Actor* a_actor) {
+        auto* settings = Settings::GetSingleton();
+        if (a_actor && a_actor->IsPlayerRef()) {
+            const int playerMode = settings->Modes.PlayerStaggerMode;
+            if (playerMode >= 0 && playerMode <= 2) {
+                return playerMode;
+            }
+        }
+        return settings->Modes.StaggerMode;
+    }
     void SetImpactGraphTier(RE::Actor* target, std::int32_t tier) {
         if (!target) return;
         // The previous tier/direction were cleared at the start of CheckImpact.
@@ -118,9 +130,10 @@ float PoiseAV::ApplyDamageModifiers(RE::Actor* a_target, float a_damage) {
 }
 bool PoiseAV::CanDamageActor(RE::Actor* a_actor) {
     auto settings = Settings::GetSingleton();
+    const int staggerMode = ResolveStaggerMode(a_actor);
     bool result = false;
     if (a_actor && a_actor->GetActorRuntimeData().currentProcess && !a_actor->IsChild()) {
-        switch (settings->Modes.StaggerMode) {
+        switch (staggerMode) {
             case 0:
                 result = true;
                 break;
@@ -140,7 +153,7 @@ bool PoiseAV::CanDamageActor(RE::Actor* a_actor) {
         logger::info(FMT_STRING("[Poise Eligibility] {}\n"
                                 "  Stagger Mode: {}\n"
                                 "  Can Receive Poise Damage: Yes"),
-                     a_actor ? a_actor->GetName() : "NULL", settings->Modes.StaggerMode);
+                     a_actor ? a_actor->GetName() : "NULL", staggerMode);
     }
     return result;
 }
@@ -166,7 +179,7 @@ float PoiseAV::GetBaseActorValue(RE::Actor* a_actor) {
     mass = std::clamp(mass, 0.5f, 10.0f);
     float massMultiplier = mass * settings->Health.MassMult;
     // Souls-like: reduce the influence of mass without capping it.
-    if (settings->Modes.StaggerMode == 2) {
+    if (ResolveStaggerMode(a_actor) == 2) {
         massMultiplier = 1.0f + (massMultiplier - 1.0f) * 0.5f;
     }
     health *= massMultiplier;
@@ -390,7 +403,8 @@ float PoiseAV::CheckImpact(RE::Actor* a_target, RE::Actor* a_aggressor, float a_
     logger::info("[CPR GRAPH DIAG] CheckImpact actor={:08X} poiseDamage={:.3f} tierClearOK={} directionClearOK={}",
                  a_target->GetFormID(), a_poiseDamage, tierCleared, directionCleared);
     auto* settings = Settings::GetSingleton();
-    const bool soulsLike = settings->Modes.StaggerMode == 2;
+    const int staggerMode = ResolveStaggerMode(a_target);
+    const bool soulsLike = staggerMode == 2;
     float poiseDamagePercent = 0.0f;
     if (soulsLike) {
         // Souls-like impact thresholds use fixed poise-damage values.
@@ -428,7 +442,7 @@ float PoiseAV::CheckImpact(RE::Actor* a_target, RE::Actor* a_aggressor, float a_
     logger::info(
         "[CPR GRAPH DIAG] Classification actor={:08X} mode={} impactStrength={:.3f} "
         "normalThreshold={:.3f} largeThreshold={:.3f} massiveThreshold={:.3f} tier={}",
-        a_target->GetFormID(), settings->Modes.StaggerMode, impactStrength, settings->Impact.Normal * thresholdScale,
+        a_target->GetFormID(), staggerMode, impactStrength, settings->Impact.Normal * thresholdScale,
         settings->Impact.Large * thresholdScale, settings->Impact.Massive * thresholdScale, impactTier);
     poiseBreakColors[a_target->GetFormID()] = breakColor;
     SetImpactGraphTier(a_target, impactTier);
@@ -471,7 +485,7 @@ void PoiseAV::HandlePoiseBreak(RE::Actor* a_target, RE::Actor* a_aggressor, floa
     }
     // Souls-like light actors do not deplete their Poise AV,
     // so give them their own TrueHUD impact flash.
-    if (settings->Modes.StaggerMode == 2 &&
+    if (ResolveStaggerMode(a_target) == 2 &&
         a_target->AsActorValueOwner()->GetBaseActorValue(RE::ActorValue::kMass) <= 1.0f &&
         PoiseAVHUD::trueHUDInterface && settings->TrueHUD.SpecialBar) {
         auto colorIt = poiseBreakColors.find(a_target->GetFormID());
@@ -577,7 +591,7 @@ void PoiseAV::DamageAndCheckPoise(RE::Actor* a_target, RE::Actor* a_aggressor, f
                      afterDamageModifiers, a_poiseDamage);
     }
     float mass = a_target->AsActorValueOwner()->GetBaseActorValue(RE::ActorValue::kMass);
-    const bool soulsLikeLightActor = settings->Modes.StaggerMode == 2 && mass <= 1.0f;
+    const bool soulsLikeLightActor = ResolveStaggerMode(a_target) == 2 && mass <= 1.0f;
     if (!soulsLikeLightActor) {
         std::lock_guard<std::shared_mutex> lk(avManager->mtx);
         avManager->DamageActorValue(g_avName, a_target, a_poiseDamage);
