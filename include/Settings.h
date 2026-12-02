@@ -46,6 +46,9 @@ public:
 
     struct {
         int StaggerMode{1};
+        // Optional per-target override for the player only.
+        // -1 = inherit StaggerMode, 0/1/2 = player uses that mode.
+        int PlayerStaggerMode{-1};
 
     } Modes;
 
