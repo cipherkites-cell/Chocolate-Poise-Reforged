@@ -209,6 +209,8 @@ void Settings::LoadINI(const wchar_t* a_path) {
     // Modes
 
     Modes.StaggerMode = static_cast<int>(ini.GetLongValue("Modes", "StaggerMode", Modes.StaggerMode));
+    Modes.PlayerStaggerMode =
+        static_cast<int>(ini.GetLongValue("Modes", "PlayerStaggerMode", Modes.PlayerStaggerMode));
 
 
 
@@ -592,7 +594,8 @@ void Settings::LoadINI(const wchar_t* a_path) {
 
     logger::info(FMT_STRING("INI Loaded Successfully:"));
 
-    logger::info(FMT_STRING("  [Modes] StaggerMode={}"), Modes.StaggerMode);
+    logger::info(FMT_STRING("  [Modes] StaggerMode={} PlayerStaggerMode={}"), Modes.StaggerMode,
+                 Modes.PlayerStaggerMode);
 
     logger::info(FMT_STRING("  [Health] BaseHealth={} MassMult={} RegenRate={} RegenDelay={}"), Health.BaseHealth,
 
@@ -855,6 +858,7 @@ void Settings::Save() {
     // Modes
 
     writeInt("Modes", "StaggerMode", Modes.StaggerMode);
+    writeInt("Modes", "PlayerStaggerMode", Modes.PlayerStaggerMode);
 
 
 
