@@ -1,0 +1,147 @@
+name: build
+
+# 默认只在 Actions 页面手动点 "Run workflow" 时跑；push 也会触发，不需要可删掉 push 段
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths-ignore:
+      - "**.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # 固定 CommonLibSSE-NG 与 vcpkg 提交，避免上游改动导致编译突然失败
+  CLIB_COMMIT: b93280e832f263dbef44e44cbe2936622a02f91a
+  VCPKG_COMMIT: d7174ea7ca8398c3aa270ce7d8e48470913fd71b
+  # 不用 VCPKG_ROOT 这个名字给 job env：vcvars 会往里注入 VS 自带 vcpkg 的路径
+  VCPKG_DIR: ${{ github.workspace }}\vcpkg
+  VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-bincache
+  VCPKG_DEFAULT_TRIPLET: x64-windows-static
+
+jobs:
+  windows:
+    # 用 2022：2025/latest 已换成 VS 18，MSVC 版本和 CMake 预设的行为都会漂
+    runs-on: windows-2022
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 建立 MSVC x64 编译环境
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: 拉取 CommonLibSSE-NG
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path extern | Out-Null
+          git clone --recursive https://github.com/CharmedBaryon/CommonLibSSE-NG extern/CommonLibSSE-NG
+          if ($LASTEXITCODE -ne 0) { throw "CommonLibSSE-NG clone 失败" }
+          git -C extern/CommonLibSSE-NG checkout $env:CLIB_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw "checkout $env:CLIB_COMMIT 失败" }
+          git -C extern/CommonLibSSE-NG submodule update --init --recursive
+          $clib = (($env:GITHUB_WORKSPACE -replace '\\','/') + "/extern/CommonLibSSE-NG")
+          "COMMONLIB_SSE_FOLDER=$clib" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "COMMONLIB_SSE_FOLDER=$clib"
+
+      - name: 准备 vcpkg
+        shell: pwsh
+        run: |
+          $root = ($env:VCPKG_DIR -replace '\\','/')
+          if (-not (Test-Path "$root/vcpkg.exe")) {
+            git clone https://github.com/microsoft/vcpkg "$root"
+            if ($LASTEXITCODE -ne 0) { throw "vcpkg clone 失败" }
+            git -C "$root" checkout $env:VCPKG_COMMIT
+            if ($LASTEXITCODE -ne 0) { throw "checkout $env:VCPKG_COMMIT 失败" }
+            & "$root/bootstrap-vcpkg.bat" -disableMetrics
+            if ($LASTEXITCODE -ne 0) { throw "vcpkg bootstrap 失败" }
+          }
+          New-Item -ItemType Directory -Force -Path "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
+          & "$root/vcpkg.exe" version
+          "VCPKG_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "VCPKG_ROOT=$root"
+
+      - name: Cache vcpkg 二进制缓存与已装依赖
+        uses: actions/cache@v4
+        with:
+          path: |
+            vcpkg-bincache
+            build/release/vcpkg_installed
+          key: vcpkg-${{ runner.os }}-x64-windows-static-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-x64-windows-static-
+
+      - name: Configure
+        id: configure
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path logs | Out-Null
+          Write-Host "VCPKG_ROOT=$env:VCPKG_ROOT"
+          Write-Host "COMMONLIB_SSE_FOLDER=$env:COMMONLIB_SSE_FOLDER"
+          if (-not $env:VCPKG_ROOT) { throw "VCPKG_ROOT 未设置" }
+          if (-not $env:COMMONLIB_SSE_FOLDER) { throw "COMMONLIB_SSE_FOLDER 未设置" }
+          if (-not (Test-Path "$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake")) { throw "找不到 vcpkg.cmake" }
+          if (-not (Test-Path "$env:COMMONLIB_SSE_FOLDER/cmake/CommonLibSSE.cmake")) { throw "找不到 CommonLibSSE.cmake" }
+          # manifest 模式会在 configure 阶段自动安装 vcpkg.json 里的依赖
+          & cmake --preset release -DCMAKE_RC_COMPILER=rc 2>&1 | Tee-Object -FilePath logs/configure.txt
+          if ($LASTEXITCODE -ne 0) {
+            Select-String -Path logs/configure.txt -Pattern 'CMake Error|error:' | Select-Object -First 40 |
+              ForEach-Object { Write-Output "::error::$($_.Line.Trim())" }
+            exit 1
+          }
+
+      - name: Build
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          & cmake --build build/release --parallel 2>&1 | Tee-Object -FilePath logs/build.txt
+          $code = $LASTEXITCODE
+          Select-String -Path logs/build.txt -Pattern 'error C[0-9]{4}|error LNK[0-9]{4}|fatal error' | Select-Object -First 40 |
+            ForEach-Object { Write-Output "::error::$($_.Line.Trim())" }
+          if ($code -ne 0) { exit 1 }
+
+      - name: 汇总失败原因
+        if: steps.configure.outcome != 'success' || steps.build.outcome != 'success'
+        shell: pwsh
+        run: |
+          Get-ChildItem logs -ErrorAction SilentlyContinue | ForEach-Object { "---- $($_.Name)"; Get-Content $_.FullName -Tail 80 }
+          exit 1
+
+      - name: 打包 DLL（MO2 可直接安装，不含 Data 层）
+        if: steps.build.outcome == 'success'
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem -Path build -Recurse -Filter 'ChocolatePoiseReforged.dll' | Select-Object -First 1
+          if (-not $dll) { throw "未找到 ChocolatePoiseReforged.dll" }
+          Write-Host "DLL: $($dll.FullName)"
+          Remove-Item -Recurse -Force package -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path package/SKSE/Plugins | Out-Null
+          Copy-Item $dll.FullName package/SKSE/Plugins/ChocolatePoiseReforged.dll
+          $zip = "ChocolatePoiseReforged-r${{ github.run_number }}.zip"
+          Compress-Archive -Path package/SKSE -DestinationPath $zip -Force
+          Get-ChildItem package -Recurse | Select-Object FullName
+
+      - name: 上传 DLL 包
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChocolatePoiseReforged-r${{ github.run_number }}
+          path: ChocolatePoiseReforged-r*.zip
+          if-no-files-found: error
+
+      - name: 上传日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: logs/
+          if-no-files-found: warn
