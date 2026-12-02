@@ -77,13 +77,22 @@ namespace {
         ui::Separator();
         SectionTitle("Stagger Mode",
                      "Controls stagger handling: allow damage during an existing stagger,\n"
-                              "ignore new poise damage while staggered, or stagger on every hit.");
+                              "ignore new poise damage while staggered, or stagger on every hit.\n"
+                              "Player Stagger Mode can override this for the player only.");
         ui::Separator();
         constexpr const char* staggerModes[] = {"Allow damage at any time", "Disable damage when already staggered",
                                                 "Souls-like (stagger every hit)"};
         int staggerMode = settings->Modes.StaggerMode;
         if (ui::Combo("Stagger Mode", &staggerMode, staggerModes, static_cast<int>(std::size(staggerModes)))) {
             settings->Modes.StaggerMode = staggerMode;
+        }
+        constexpr const char* playerStaggerModes[] = {"Use Global Mode", "Allow damage at any time",
+                                                      "Disable damage when already staggered",
+                                                      "Souls-like (stagger every hit)"};
+        int playerStaggerMode = std::clamp(settings->Modes.PlayerStaggerMode + 1, 0, 3);
+        if (ui::Combo("Player Stagger Mode", &playerStaggerMode, playerStaggerModes,
+                      static_cast<int>(std::size(playerStaggerModes)))) {
+            settings->Modes.PlayerStaggerMode = playerStaggerMode - 1;
         }
         SaveReset();
     }
