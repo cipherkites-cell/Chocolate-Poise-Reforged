@@ -386,7 +386,8 @@ RE::BSEventNotifyControl AttackDirectionTracker::ProcessEvent(const RE::TESObjec
 RE::BSEventNotifyControl AttackDirectionTracker::ProcessEvent(const RE::BSAnimationGraphEvent* event,
                                                               RE::BSTEventSource<RE::BSAnimationGraphEvent>*) {
     if (!IsEnabled() || ForHonorLoaded() || !event || !event->holder) return RE::BSEventNotifyControl::kContinue;
-    auto* actor = event->holder->As<RE::Actor>();
+    // CommonLibSSE-NG exposes the holder as const; the actor itself is not actually const.
+    auto* actor = const_cast<RE::Actor*>(event->holder->As<RE::Actor>());
     if (!actor) return RE::BSEventNotifyControl::kContinue;
     const std::string tag = ToLower(event->tag.c_str());
     if (tag == "leftindicatorstart") {
@@ -422,3 +423,4 @@ RE::BSEventNotifyControl AttackDirectionTracker::ProcessEvent(const RE::BSAnimat
     }
     return RE::BSEventNotifyControl::kContinue;
 }
+//（注：内容由AI生成）

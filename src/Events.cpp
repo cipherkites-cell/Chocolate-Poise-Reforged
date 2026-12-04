@@ -95,7 +95,8 @@ RE::BSEventNotifyControl staggerAnimationEventHandler::ProcessEvent(const RE::BS
         return RE::BSEventNotifyControl::kContinue;
     }
 
-    auto* actor = event->holder->As<RE::Actor>();
+    // CommonLibSSE-NG exposes the holder as const; the actor itself is not actually const.
+    auto* actor = const_cast<RE::Actor*>(event->holder->As<RE::Actor>());
 
     if (!actor) {
         return RE::BSEventNotifyControl::kContinue;
@@ -109,3 +110,4 @@ RE::BSEventNotifyControl staggerAnimationEventHandler::ProcessEvent(const RE::BS
 
     return RE::BSEventNotifyControl::kContinue;
 }
+//（注：内容由AI生成）
