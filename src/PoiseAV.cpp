@@ -829,7 +829,9 @@ void PoiseAV::ApplyCreatureStaggerDamage(RE::Actor* a_target) {
         return;
     }
     float healthDamage = maxHealth * damagePercent;
-    a_target->AsActorValueOwner()->DamageActorValue(RE::ActorValue::kHealth, healthDamage);
+    // CommonLibSSE-NG has no ActorValueOwner::DamageActorValue; damage is a negative restore.
+    a_target->AsActorValueOwner()->RestoreActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth,
+                                                     -healthDamage);
     if (settings->Debug.LogStaggerCalcs) {
         logger::info(FMT_STRING("[Creature Stagger Damage] {}\n"
                                 "  Mass: {:.2f}\n"
@@ -838,3 +840,4 @@ void PoiseAV::ApplyCreatureStaggerDamage(RE::Actor* a_target) {
                      a_target->GetName(), mass, damagePercent * 100.0f, healthDamage);
     }
 }
+//（注：内容由AI生成）
